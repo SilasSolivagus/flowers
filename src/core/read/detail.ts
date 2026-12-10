@@ -47,7 +47,13 @@ export type DetailAction =
   /** 回滚（2026-11-10）：live → queue。 */
   | 'rollback'
   /** 退回待开发（2026-11-11）：dev → ready。 */
-  | 'reopen';
+  | 'reopen'
+  /** 手动确认上线（2026-12-10）：dev / test → live。 */
+  | 'launch'
+  /** 免迭代直通（2026-12-10）：inbox / design / queue → ready。 */
+  | 'expedite'
+  /** 非迭代开始开发（2026-12-10）：ready → dev（仅 adhoc）。 */
+  | 'startDev';
 
 /**
  * 动作 → 它要求的那一格能力（P4-05）。
@@ -71,6 +77,11 @@ export const ACTION_ABILITY: Record<DetailAction, Ability> = {
   // 回滚与搁置同一条能力：能决定「这条不做了」的人，也能决定「这条退回去重排」。
   rollback: 'edit',
   reopen: 'edit',
+  launch: 'edit',
+  // 免迭代直通在 inbox / design 需条线负责人或超管（reassignOwner），在 queue 允许负责人本人（edit）。
+  // 静态表给 edit 作为下界，inbox / design 的升档收口在 visibleActions 中执行。
+  expedite: 'edit',
+  startDev: 'edit',
   reviewPass: 'review',
   reviewReject: 'review',
 };
@@ -411,20 +422,21 @@ export function actionsFor(state: State): DetailAction[] {
       // 谁能点由 `can('edit')` 过滤：无主时谁都不行（先认领），有主时只有负责人 /
       // 条线负责人 / 超管。生成按钮与它同一条能力（`detail.permissions.edit`），
       // 两个动作的权限口径因此不会分叉。
-      return ['approve', 'submitReview', 'reject', 'shelve'];
+      return ['approve', 'submitReview', 'expedite', 'reject', 'shelve'];
     case 'design':
-      return ['submitReview', 'shelve'];
+      return ['submitReview', 'expedite', 'shelve'];
     case 'review':
       return ['reviewPass', 'reviewReject', 'shelve'];
     case 'queue':
-      return ['schedule', 'shelve'];
+      return ['schedule', 'expedite', 'shelve'];
     case 'ready':
-      return ['shelve'];
+      return ['startDev', 'shelve'];
     case 'dev':
       // 退回待开发（2026-11-11）：接错了 / 方案变了，退回去重新排期。
-      return ['reopen', 'shelve'];
+      // 确认上线（2026-12-10）：提前发版或不跟迭代时由负责人手动收口。
+      return ['launch', 'reopen', 'shelve'];
     case 'test':
-      return ['bounce', 'shelve'];
+      return ['launch', 'bounce', 'shelve'];
     case 'live':
       // 走查在 P4 范围外（plan「不在 P4 范围」），所以这里没有走查；
       // 参考段的「走查材料」留着槽位，等 P2 的 uemaster_artifacts 接上。
@@ -446,9 +458,18 @@ export function actionsFor(state: State): DetailAction[] {
  * 第二份判断，而两份判断一定会分叉）。测试表直接调它，不复制它的实现。
  */
 export function visibleActions(
-  state: State, actor: Member, facts: RequirementFacts,
+  state: State,
+  actor: Member,
+  facts: RequirementFacts,
+  deliveryMode: 'release' | 'adhoc' = 'release',
 ): DetailAction[] {
-  return actionsFor(state).filter((action) => can(actor, facts, ACTION_ABILITY[action]));
+  return actionsFor(state).filter((action) => {
+    if (action === 'startDev' && deliveryMode !== 'adhoc') return false;
+    if (action === 'expedite' && (state === 'inbox' || state === 'design')) {
+      return can(actor, facts, 'reassignOwner');
+    }
+    return can(actor, facts, ACTION_ABILITY[action]);
+  });
 }
 
 /** 抽屉里那几处控件的能力结论。`can()` 是唯一来源，页面只读结果。 */
@@ -511,6 +532,18 @@ function describe(type: string, payload: Payload): { label: string; note: string
       return { label: '到提测日，自动进入测试中', note: null };
     case 'requirement.auto_live':
       return { label: '到承诺完成日，自动上线', note: null };
+    case 'requirement.launched':
+      return { label: '确认上线', note: text(payload, 'reason') };
+    case 'requirement.expedited': {
+      const reason = text(payload, 'reason');
+      const due = text(payload, 'commitDueAt');
+      return {
+        label: '免迭代直通，进入待开发',
+        note: [reason, due ? `预计 ${due}` : null].filter(Boolean).join(' · ') || null,
+      };
+    }
+    case 'requirement.started_dev':
+      return { label: '开始开发', note: null };
     case 'requirement.bounced': {
       const due = text(payload, 'newCommitDueAt');
       const reason = text(payload, 'reason');
@@ -723,6 +756,7 @@ type Row = {
   state_entered_at: string;
   commit_test_at: string | null;
   commit_due_at: string | null;
+  delivery_mode: 'release' | 'adhoc';
   created_at: string;
   owner: string | null;
   owner_member_id: string | null;
@@ -780,7 +814,7 @@ export async function getRequirementDetail(
   // 版本的 join 也带：版本被删之后，那条需求的排期字段仍在，但**版本名不该再显示**
   // （`rel.id` 会因为 join 不成立变成 null，`commit.release` 随之整段消失）。
   const found = await db.execute<Row>(sql`
-    select r.id, r.number, r.title, r.type, r.state, r.requester, r.prd_url, r.remark,
+    select r.id, r.number, r.title, r.type, r.state, r.delivery_mode, r.requester, r.prd_url, r.remark,
            r.legacy_ref, r.skip_reason,
            r.state_entered_at, r.commit_test_at, r.commit_due_at, r.created_at,
            r.context, r.problem, r.outcome, r.surfaces, r.edge_cases, r.out_of_scope,
@@ -823,7 +857,7 @@ export async function getRequirementDetail(
     : permissionsFor(actor, facts);
   const actions = actor === undefined
     ? actionsFor(row.state)
-    : (actor === null ? [] : visibleActions(row.state, actor, facts));
+    : (actor === null ? [] : visibleActions(row.state, actor, facts, row.delivery_mode));
 
   const eventRes = await db.execute<{
     seq: number; actor: string; type: string; payload: string; at: string;

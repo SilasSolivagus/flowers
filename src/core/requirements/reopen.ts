@@ -3,7 +3,7 @@ import { AppError } from '../errors.js';
 import { assertCan } from '../auth/guard.js';
 import { parseRequirementId, requirePlainObject, asText } from '../validate.js';
 import { lockRequirement, moveTo } from './lock.js';
-import { assertTransition } from '../state-machine.js';
+import { assertTrigger } from '../state-machine.js';
 import { recordEvent } from '../events.js';
 
 /**
@@ -33,7 +33,7 @@ export async function reopenRequirement(db: Db, actor: string, raw: unknown): Pr
     }, 'edit');
 
     // 状态门先过：`moveTo` 只写状态，不判「这条边存不存在」。
-    assertTransition(row.state, 'ready');
+    assertTrigger(row.state, 'ready', 'reopen');
     await moveTo(tx, requirementId, 'ready');
     await recordEvent(tx, {
       requirementId,

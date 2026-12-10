@@ -100,12 +100,12 @@ function caught(fn: () => unknown): AppError {
 }
 
 describe('state machine', () => {
-  it('15 条合法转移都能过（2026-11-11 加 dev→ready 退回待开发）', () => {
-    expect(TRANSITIONS).toHaveLength(15);
+  it('21 条合法转移都能过（2026-12-10 加免迭代直通 / 非迭代开工 / 手动确认上线）', () => {
+    expect(TRANSITIONS).toHaveLength(21);
     // ctx 把**两道门**都喂满（Ruling 2 之后 `inbox → design` 也要核心三问）：
     // 这条用例判的是「表里的边都走得通」，不是「门开不开」——门由下面几条各自的用例判。
     for (const t of TRANSITIONS) {
-      expect(() => assertTransition(t.from, t.to, { hasPrd: true, brief: BRIEF })).not.toThrow();
+      expect(() => assertTrigger(t.from, t.to, t.trigger, { hasPrd: true, brief: BRIEF })).not.toThrow();
     }
   });
 
@@ -121,9 +121,15 @@ describe('state machine', () => {
       { from: 'review', to: 'queue', trigger: 'review_pass' },
       { from: 'review', to: 'design', trigger: 'review_reject' },
       { from: 'queue', to: 'ready', trigger: 'schedule' },
+      { from: 'inbox', to: 'ready', trigger: 'expedite' },
+      { from: 'design', to: 'ready', trigger: 'expedite' },
+      { from: 'queue', to: 'ready', trigger: 'expedite' },
       { from: 'ready', to: 'dev', trigger: 'clock', clock: true },
+      { from: 'ready', to: 'dev', trigger: 'start_dev' },
       { from: 'dev', to: 'test', trigger: 'clock', clock: true },
       { from: 'test', to: 'live', trigger: 'clock', clock: true },
+      { from: 'dev', to: 'live', trigger: 'launch' },
+      { from: 'test', to: 'live', trigger: 'launch' },
       { from: 'test', to: 'dev', trigger: 'bounce' },
       // 退回待开发（2026-11-11）：开发中 → 待开发。
       { from: 'dev', to: 'ready', trigger: 'reopen' },
@@ -230,7 +236,12 @@ describe('assertTrigger — 配对合法但动作不对', () => {
       .toEqual({ from: 'review', to: 'design', trigger: 'review_reject' });
     expect(assertTrigger('test', 'dev', 'bounce'))
       .toEqual({ from: 'test', to: 'dev', trigger: 'bounce' });
-    expect(assertTrigger('ready', 'dev', 'clock')).toEqual(TRANSITIONS[8]);
+    expect(assertTrigger('ready', 'dev', 'clock'))
+      .toEqual({ from: 'ready', to: 'dev', trigger: 'clock', clock: true });
+    expect(assertTrigger('ready', 'dev', 'start_dev'))
+      .toEqual({ from: 'ready', to: 'dev', trigger: 'start_dev' });
+    expect(assertTrigger('test', 'live', 'launch'))
+      .toEqual({ from: 'test', to: 'live', trigger: 'launch' });
   });
 
   it('配对本身不存在时报的是配对（两条消息各管一件事）', () => {

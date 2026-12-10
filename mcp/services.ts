@@ -5,6 +5,9 @@ import { reviewPass, reviewReject } from '../src/core/requirements/review.js';
 import { schedule } from '../src/core/requirements/schedule.js';
 import { reschedule } from '../src/core/requirements/reschedule.js';
 import { reopenRequirement } from '../src/core/requirements/reopen.js';
+import { launchRequirement } from '../src/core/requirements/launch.js';
+import { expediteRequirement } from '../src/core/requirements/expedite.js';
+import { startDevRequirement } from '../src/core/requirements/start-dev.js';
 import { calibrateState } from '../src/core/requirements/calibrate.js';
 import { batchUpdate } from '../src/core/requirements/batch.js';
 import { bounce } from '../src/core/requirements/bounce.js';
@@ -49,6 +52,9 @@ export type Services = {
   schedule: typeof schedule;
   reschedule: typeof reschedule;
   reopenRequirement: typeof reopenRequirement;
+  launchRequirement: typeof launchRequirement;
+  expediteRequirement: typeof expediteRequirement;
+  startDevRequirement: typeof startDevRequirement;
   calibrateState: typeof calibrateState;
   batchUpdate: typeof batchUpdate;
   bounce: typeof bounce;
@@ -78,6 +84,9 @@ export const SERVICES: Services = {
   schedule,
   reschedule,
   reopenRequirement,
+  launchRequirement,
+  expediteRequirement,
+  startDevRequirement,
   calibrateState,
   batchUpdate,
   bounce,

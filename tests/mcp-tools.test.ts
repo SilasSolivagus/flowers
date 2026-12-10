@@ -387,7 +387,7 @@ describe('非法状态：服务层自己说，工具不预判', () => {
       requirementId: id, releaseId, commitTestAt: '2027-01-10', commitDueAt: '2027-01-15',
     });
     expect(got.isError).toBe(true);
-    expect(textOf(got)).toBe('不能从「收集」直接到「待开发」');
+    expect(textOf(got)).toBe('这条需求当前在「收集」，不能执行这一步');
     // 关键的一行：工具**没有**在调服务之前拦一次。有预判的话这条会红。
     expect(scheduleSpy).toHaveBeenCalledTimes(1);
     expect(await stateOf(id)).toBe('inbox');

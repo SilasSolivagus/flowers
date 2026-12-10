@@ -114,12 +114,15 @@ function textOf(result: unknown): string {
 }
 
 describe('/mcp 端到端（Streamable HTTP，无状态）', () => {
-  it('initialize → tools/list：二十七个工具，描述里带权限与合法状态', async () => {
+  it('initialize → tools/list：三十个工具，描述里带权限与合法状态', async () => {
     const client = await connect(writeToken);
     try {
       const list = await client.listTools();
-      expect(list.tools).toHaveLength(27);
+      expect(list.tools).toHaveLength(30);
       expect(list.tools.map((tool) => tool.name)).toContain('requirement_restore');
+      expect(list.tools.map((tool) => tool.name)).toContain('requirement_launch');
+      expect(list.tools.map((tool) => tool.name)).toContain('requirement_expedite');
+      expect(list.tools.map((tool) => tool.name)).toContain('requirement_start_dev');
 
       const scheduleTool = list.tools.find((tool) => tool.name === 'requirement_schedule')!;
       expect(scheduleTool.description).toContain('权限：写');

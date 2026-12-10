@@ -124,9 +124,13 @@ describe('动作条 = 状态合法 ∩ 这个人能做（漂移探测器）', ()
           ['feature', factsFor(state)],
           ['commercial', businessFacts(state)],
         ] as const) {
-          const expected = actionsFor(state).filter(
-            (action) => can(member, facts, ACTION_ABILITY[action]),
-          );
+          const expected = actionsFor(state).filter((action) => {
+            if (action === 'startDev') return false;
+            if (action === 'expedite' && (state === 'inbox' || state === 'design')) {
+              return can(member, facts, 'reassignOwner');
+            }
+            return can(member, facts, ACTION_ABILITY[action]);
+          });
           // 用 detail.ts 的真函数（不是测试里再写一遍过滤逻辑）。
           expect({ who: label, line, state, actions: visibleActions(state, member, facts) })
             .toEqual({ who: label, line, state, actions: expected });

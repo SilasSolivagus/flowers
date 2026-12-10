@@ -53,7 +53,8 @@ node flowers.mjs releases                    # 版本与 UUID
 ```
 
 状态动作名：`start-design`（收集→待设计）、`submit-review`、`review-pass`、`review-reject`、
-`schedule`、`bounce`、`reject`、`shelve`、`restore`、`rollback`。
+`schedule`、`expedite`（免迭代直通）、`start-dev`（非迭代开始开发）、`launch`（确认上线）、
+`bounce`、`reopen`、`reject`、`shelve`、`restore`、`rollback`。
 
 ## 规则（MCP 里有完整版，这里只列会咬人的）
 

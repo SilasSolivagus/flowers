@@ -157,6 +157,7 @@ type Row = {
   number: number;
   title: string;
   state: State;
+  delivery_mode: 'release' | 'adhoc';
   requester: string;
   /**
    * 提出人是不是花名册里的人（提出人是自由文本字段，不是外键，所以只能按名字比对）。
@@ -238,10 +239,12 @@ const REQUIRED_DEADLINES: Partial<Record<State, readonly DeadlineField[]>> = {
  */
 export function missingDeadlines(row: {
   state: State;
+  delivery_mode?: 'release' | 'adhoc';
   window_start: string | null;
   commit_test_at: string | null;
   commit_due_at: string | null;
 }): DeadlineField[] {
+  if (row.delivery_mode === 'adhoc') return [];
   const required = REQUIRED_DEADLINES[row.state];
   if (!required) return [];
   return required.filter((field) => {
@@ -296,12 +299,20 @@ function waitingFor(
         ? { text: '等排期', on: 'none', who: null }
         : { text: `${row.owner} 排期`, on: 'person', who: row.owner };
     case 'ready': {
+      if (row.delivery_mode === 'adhoc') {
+        const due = formatMonthDay(row.commit_due_at);
+        return { text: due ? `非迭代 · 预计 ${due}` : '非迭代 · 待开工', on: 'none', who: null };
+      }
       // 走到这里 missing 一定是空的（开工日与提测日都在，见上面的前置判断），
       // 所以 day 不会为 null；'未定' 只是给类型一个不撒谎的兜底，正常数据走不到。
       const day = formatMonthDay(row.window_start) ?? '未定';
       return { text: `等开工日 ${day}`, on: 'clock', who: null };
     }
     case 'dev': {
+      if (row.delivery_mode === 'adhoc') {
+        const due = formatMonthDay(row.commit_due_at);
+        return { text: due ? `非迭代 · 预计 ${due}` : '非迭代 · 开发中', on: 'none', who: null };
+      }
       const day = formatMonthDay(row.commit_test_at) ?? '未定';
       // 提测日过了还停在开发中：卡片该标红（lateDeadline），但**不欠任何人一个动作**。
       // 时钟会继续推它，打回是可选的；可选动作不产生「你的卡」（裁决 R-mine）。
@@ -310,6 +321,10 @@ function waitingFor(
         : { text: `${day} 提测`, on: 'clock', who: null };
     }
     case 'test': {
+      if (row.delivery_mode === 'adhoc') {
+        const due = formatMonthDay(row.commit_due_at);
+        return { text: due ? `非迭代 · 预计 ${due}` : '非迭代 · 测试中', on: 'none', who: null };
+      }
       const day = formatMonthDay(row.commit_due_at) ?? '未定';
       // 同上：承诺日过了也只是「等的东西过期了」，不是「负责人欠一个动作」。
       return isPastDay(row.commit_due_at, today)
@@ -492,6 +507,7 @@ export async function readBoard(
            r.number,
            r.title,
            r.state,
+           r.delivery_mode,
            r.requester,
            exists (select 1 from members mr where mr.name = r.requester) as requester_is_member,
            r.state_entered_at,

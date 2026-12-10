@@ -141,7 +141,7 @@ describe('规则 2 的写入口：没有 PRD 不能排期', () => {
     expect(await caught(schedule(db, '吕品', {
       requirementId: id, releaseId: rel, commitTestAt: '2026-12-01', commitDueAt: '2026-12-04',
     }))).toMatchObject({
-      code: 'illegal_transition', message: '不能从「待设计」直接到「待开发」',
+      code: 'illegal_transition', message: '这条需求当前在「待设计」，不能执行这一步',
     });
   });
 

@@ -14,6 +14,9 @@ import { reviewPass, reviewReject } from '../src/core/requirements/review';
 import { schedule } from '../src/core/requirements/schedule';
 import { reschedule } from '../src/core/requirements/reschedule';
 import { reopenRequirement } from '../src/core/requirements/reopen';
+import { launchRequirement } from '../src/core/requirements/launch';
+import { expediteRequirement } from '../src/core/requirements/expedite';
+import { startDevRequirement } from '../src/core/requirements/start-dev';
 import { bounce } from '../src/core/requirements/bounce';
 import {
   rejectRequirement, restoreRequirement, shelveRequirement,
@@ -295,6 +298,27 @@ export async function reopenAction(formData: FormData): Promise<ActionResult> {
   return run((actor) => reopenRequirement(db, actor, { requirementId, reason }));
 }
 
+/** 确认上线（2026-12-10）：dev / test → live，说明可选。 */
+export async function launchAction(formData: FormData): Promise<ActionResult> {
+  const requirementId = field(formData, 'id');
+  const reason = field(formData, 'reason');
+  return run((actor) => launchRequirement(db, actor, { requirementId, reason }));
+}
+
+/** 免迭代直通（2026-12-10）：inbox / design / queue → ready（delivery_mode='adhoc'），原因必填。 */
+export async function expediteAction(formData: FormData): Promise<ActionResult> {
+  const requirementId = field(formData, 'id');
+  const reason = field(formData, 'reason');
+  const commitDueAt = field(formData, 'commitDueAt');
+  return run((actor) => expediteRequirement(db, actor, { requirementId, reason, commitDueAt }));
+}
+
+/** 非迭代开始开发（2026-12-10）：ready → dev（仅 adhoc）。 */
+export async function startDevAction(formData: FormData): Promise<ActionResult> {
+  const requirementId = field(formData, 'id');
+  return run((actor) => startDevRequirement(db, actor, { requirementId }));
+}
+
 /** 搁置：任何非终态 → shelved。原因必填。 */
 export async function shelveAction(formData: FormData): Promise<ActionResult> {
   const requirementId = field(formData, 'id');
@@ -331,6 +355,9 @@ const ACTIONS: Record<DetailAction, (formData: FormData) => Promise<ActionResult
   restore: restoreAction,
   rollback: rollbackAction,
   reopen: reopenAction,
+  launch: launchAction,
+  expedite: expediteAction,
+  startDev: startDevAction,
 };
 
 /**

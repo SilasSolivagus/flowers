@@ -40,7 +40,13 @@ export type Trigger =
   /** 回滚（2026-11-10）：已上线 → 待排期。发出去的东西有问题，退回去重排。 */
   | 'rollback'
   /** 退回待开发（2026-11-11）：开发中 → 待开发。接错了/方案变了，退回去重新排。 */
-  | 'reopen';
+  | 'reopen'
+  /** 手动确认上线（2026-12-10）：开发中 / 测试中 → 已上线。提前发版或不跟迭代时由人收口。 */
+  | 'launch'
+  /** 免迭代直通（2026-12-10）：收集 / 待设计 / 待排期 → 待开发。非迭代/临时插单通道。 */
+  | 'expedite'
+  /** 非迭代开始开发（2026-12-10）：待开发 → 开发中。仅 delivery_mode='adhoc' 可用。 */
+  | 'start_dev';
 
 /**
  * 状态机亲自执行的门禁。
@@ -123,9 +129,19 @@ export const TRANSITIONS: readonly Transition[] = [
   { from: 'review', to: 'queue',   trigger: 'review_pass' },
   { from: 'review', to: 'design',  trigger: 'review_reject' },
   { from: 'queue',  to: 'ready',   trigger: 'schedule' },
+  // 免迭代直通（2026-12-10）：不跟大版本迭代或临时插单，显式落 delivery_mode='adhoc'。
+  // 从收集/待设计直通须由条线负责人或超管签发；从待排期直通允许负责人本人操作。
+  { from: 'inbox',  to: 'ready',   trigger: 'expedite' },
+  { from: 'design', to: 'ready',   trigger: 'expedite' },
+  { from: 'queue',  to: 'ready',   trigger: 'expedite' },
   { from: 'ready',  to: 'dev',     trigger: 'clock',         clock: true },
+  // 非迭代需求无版本开工日，由负责人手动开始开发（仅 delivery_mode='adhoc' 允许）。
+  { from: 'ready',  to: 'dev',     trigger: 'start_dev' },
   { from: 'dev',    to: 'test',    trigger: 'clock',         clock: true },
   { from: 'test',   to: 'live',    trigger: 'clock',         clock: true },
+  // 手动确认上线（2026-12-10）：提前发版或非迭代需求由负责人/条线负责人/超管收口。
+  { from: 'dev',    to: 'live',    trigger: 'launch' },
+  { from: 'test',   to: 'live',    trigger: 'launch' },
   { from: 'test',   to: 'dev',     trigger: 'bounce' },
   // 退回待开发（2026-11-11）：开发中发现自己接错了/方案变了，退回去重新排期。
   // 与 bounce（测试→开发）方向相同、语义不同：那是「测试没过」，这是「开发还没真正开始」。
@@ -232,8 +248,15 @@ export function assertTransition(
 export function assertTrigger(
   from: State, to: State, trigger: Trigger, ctx: TransitionContext = {},
 ): Transition {
-  const t = find(from, to);
-  if (t.trigger !== trigger) {
+  const candidates = TRANSITIONS.filter((x) => x.from === from && x.to === to);
+  if (candidates.length === 0) {
+    throw new AppError(
+      'illegal_transition',
+      `不能从「${STATE_LABEL[from]}」直接到「${STATE_LABEL[to]}」`,
+    );
+  }
+  const t = candidates.find((x) => x.trigger === trigger);
+  if (!t) {
     throw new AppError(
       'illegal_transition',
       `这条需求当前在「${STATE_LABEL[from]}」，不能执行这一步`,

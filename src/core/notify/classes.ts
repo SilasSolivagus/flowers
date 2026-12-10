@@ -94,6 +94,7 @@ export const EVENT_CLASS: Readonly<Record<string, EventClass>> = {
   'requirement.shelved': 'outcome',         // 被搁置
   'requirement.bounced': 'outcome',         // 打回开发
   'requirement.auto_live': 'outcome',       // 自动上线
+  'requirement.launched': 'outcome',        // 手动确认上线（2026-12-10）
   /**
    * 回滚（2026-11-10）：发出去的东西有问题、退回待排期重排。
    *
@@ -112,6 +113,8 @@ export const EVENT_CLASS: Readonly<Record<string, EventClass>> = {
   'requirement.restored': 'change',         // 恢复
   'requirement.rescheduled': 'change',      // 改排期（版本页 / MCP，2026-11-11）
   'requirement.reopened': 'change',         // 退回待开发（2026-11-11）
+  'requirement.expedited': 'change',        // 免迭代直通（2026-12-10）
+  'requirement.started_dev': 'change',      // 非迭代开始开发（2026-12-10）
   'requirement.calibrated': 'change',       // 状态校准（超管，2026-11-11）
   /**
    * 从 Flower 迁入（P4-09）。归 `change`：这是一条历史记录，不是「现在需要谁动手」；

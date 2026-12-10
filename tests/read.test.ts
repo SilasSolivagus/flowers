@@ -616,8 +616,8 @@ describe('getRequirementDetail', () => {
     expect(d.events.at(-1)!.note).toContain(due);
     expect(d.events.every((e) => /^\d{2}-\d{2}$/.test(e.dateLabel))).toBe(true);
 
-    // 动作：测试中只有打回与搁置
-    expect(d.actions).toEqual(['bounce', 'shelve']);
+    // 动作：测试中支持确认上线、打回与搁置
+    expect(d.actions).toEqual(['launch', 'bounce', 'shelve']);
   });
 
   it('动作随状态变，终态只剩恢复', async () => {
@@ -626,7 +626,7 @@ describe('getRequirementDetail', () => {
     // 就是 inbox → 待设计。收进的直提评审那条路仍然开着（spec §6：评估是加速器，不是关卡）。
     // 动作名 2026-11-10 从 `evaluate` 改成 `approve`（它就是「立项」，与出材料无关）。
     expect((await getRequirementDetail(inbox.id))!.actions).toEqual([
-      'approve', 'submitReview', 'reject', 'shelve',
+      'approve', 'submitReview', 'expedite', 'reject', 'shelve',
     ]);
 
     const review = await seedInReview('commercial');
@@ -634,9 +634,9 @@ describe('getRequirementDetail', () => {
       'reviewPass', 'reviewReject', 'shelve',
     ]);
 
-    // 待开发 / 开发中不是「只能等」：spec 说每个非终态都能搁置
+    // 待开发 / 开发中不是「只能等」：非迭代可手动开始开发，且每个非终态都能搁置
     const ready = await seedReady('房超');
-    expect((await getRequirementDetail(ready))!.actions).toEqual(['shelve']);
+    expect((await getRequirementDetail(ready))!.actions).toEqual(['startDev', 'shelve']);
 
     await shelveRequirement(db, '房超', { requirementId: inbox.id, reason: '本期不做' });
     const shelved = (await getRequirementDetail(inbox.id))!;

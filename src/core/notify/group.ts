@@ -33,6 +33,7 @@ import {
 
 /** 会进群的事件类型。顺序 = 消息里希望出现的顺序（越靠前越像「有进展」）。 */
 export const GROUP_EVENT_TYPES = [
+  'requirement.created',
   'requirement.owner_assigned',
   'requirement.evaluated',
   'requirement.review_requested',
@@ -40,6 +41,8 @@ export const GROUP_EVENT_TYPES = [
   'requirement.rejected',
   'requirement.shelved',
   'requirement.auto_live',
+  'requirement.launched',
+  'requirement.expedited',
   'requirement.rolled_back',
   // 恢复（2026-11-12）：搁置回来也是状态变动，群里要能看见——之前漏了，吕品把
   // PAN-181 从搁置恢复时群里一声不响。
@@ -74,10 +77,12 @@ export async function readWatermark(db: Db): Promise<number> {
   return Number.isFinite(value) && value > 0 ? Math.floor(value) : 0;
 }
 
-export async function writeWatermark(db: Db): Promise<number> {
-  const max = (await db.execute<{ n: number }>(sql`select coalesce(max(seq), 0)::int as n from events`)).rows[0]?.n ?? 0;
-  await writeSetting(db, GROUP_WATERMARK_SETTING, String(max));
-  return Number(max);
+export async function writeWatermark(db: Db, explicitSeq?: number): Promise<number> {
+  const seq = explicitSeq !== undefined
+    ? Math.max(0, Math.floor(explicitSeq))
+    : ((await db.execute<{ n: number }>(sql`select coalesce(max(seq), 0)::int as n from events`)).rows[0]?.n ?? 0);
+  await writeSetting(db, GROUP_WATERMARK_SETTING, String(seq));
+  return Number(seq);
 }
 
 /**
@@ -165,13 +170,16 @@ export type GroupEventItem = {
   number: number;
   title: string;
   payload: Record<string, unknown>;
-  /** 提出人：只给「已上线请验收」那一句用。 */
+  /** 提出人：给「新建入池」与「已上线请验收」用。 */
   requester: string | null;
+  /** 负责人：新建入池时若已指定负责人则一并展示。 */
+  ownerName?: string | null;
   at: string;
 };
 
 /** 事件的中文名（与 Flower 的 `EVENT_TYPE_LABELS` 同一层：播报抬头那一行）。 */
 const EVENT_LABEL: Record<GroupEventType, string> = {
+  'requirement.created': '新需求入池',
   'requirement.owner_assigned': '需求认领',
   'requirement.evaluated': '立项',
   'requirement.review_requested': '提交评审',
@@ -179,12 +187,15 @@ const EVENT_LABEL: Record<GroupEventType, string> = {
   'requirement.rejected': '需求拒绝',
   'requirement.shelved': '需求搁置',
   'requirement.auto_live': '版本上线 · 待验收',
+  'requirement.launched': '已上线 · 待验收',
+  'requirement.expedited': '免迭代直通',
   'requirement.rolled_back': '回滚',
   'requirement.restored': '需求恢复',
 };
 
 /** 颜色：进展用 info(绿)，坏消息用 warning(橙红)，其余 comment(灰)。与 Flower 同一套语义。 */
 const EVENT_TONE: Record<GroupEventType, 'info' | 'warning' | 'comment'> = {
+  'requirement.created': 'info',
   'requirement.owner_assigned': 'comment',
   'requirement.evaluated': 'info',
   'requirement.review_requested': 'comment',
@@ -192,6 +203,8 @@ const EVENT_TONE: Record<GroupEventType, 'info' | 'warning' | 'comment'> = {
   'requirement.rejected': 'warning',
   'requirement.shelved': 'warning',
   'requirement.auto_live': 'info',
+  'requirement.launched': 'info',
+  'requirement.expedited': 'info',
   'requirement.rolled_back': 'warning',
   'requirement.restored': 'comment',
 };
@@ -254,7 +267,17 @@ export function renderEventMessage(item: GroupEventItem, baseUrl: string): strin
 
   // 认领没有状态变化（inbox → inbox），它变的是负责人：抬头那句已经说了谁认领，
   // 这里再补一行「负责人」——与 Flower 的 `changes` 一样，只写变了的那一格。
-  if (type === 'requirement.owner_assigned') {
+  if (type === 'requirement.created') {
+    const ownerName = typeof item.ownerName === 'string' && item.ownerName.trim() !== ''
+      ? item.ownerName.trim()
+      : null;
+    if (ownerName !== null) {
+      lines.push(`> 负责人　<font color="info">${ownerName}</font>`);
+    }
+    if (item.requester !== null && item.requester.trim() !== '') {
+      lines.push(`> 提出人　${item.requester.trim()}`);
+    }
+  } else if (type === 'requirement.owner_assigned') {
     /**
      * 认领/转交（2026-11-11 修正）：旧文案把「谁操作的」当成「改成了谁」，旧值还写成
      * 字面的「原负责人」——于是「房超把负责人改成吕品」被播成「原负责人 → 房超」。
@@ -279,7 +302,8 @@ export function renderEventMessage(item: GroupEventItem, baseUrl: string): strin
   if (reason !== null) lines.push(`> ${reason}`);
 
   // 已上线那条要催验收：与「状态」同一段，不提人名的播报没人会去验收。
-  if (type === 'requirement.auto_live' && item.requester !== null && item.requester !== '') {
+  if ((type === 'requirement.auto_live' || type === 'requirement.launched')
+    && item.requester !== null && item.requester !== '') {
     lines.push(`> 请提出人 ${item.requester} 验收`);
   }
 
@@ -473,12 +497,13 @@ export async function pendingGroupEvents(
 ): Promise<GroupEventItem[]> {
   const found = await db.execute<{
     seq: number; type: string; actor: string; requirement_id: string;
-    number: number; title: string; requester: string; payload: string; at: string;
+    number: number; title: string; requester: string; owner_name: string | null; payload: string; at: string;
   }>(sql`
     select e.seq, e.type, e.actor, e.requirement_id, r.number, r.title, r.requester,
-           e.payload::text as payload, e.at::text as at
+           m.name as owner_name, e.payload::text as payload, e.at::text as at
       from events e
       join requirements r on r.id = e.requirement_id
+      left join members m on m.id = r.owner_member_id
      where e.seq > ${sinceSeq}
        -- 只播**新鲜**事件（2026-11-12）：给播报名单补一个新类型时，历史上同类型的
        -- 事件会一起被扫出来——上一次就是这么把 11-11 的恢复事件补发到群里的。
@@ -505,6 +530,7 @@ export async function pendingGroupEvents(
     title: row.title,
     payload: JSON.parse(row.payload) as Record<string, unknown>,
     requester: row.requester,
+    ownerName: row.owner_name ?? null,
     at: row.at,
   }));
 }

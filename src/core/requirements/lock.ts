@@ -24,6 +24,7 @@ export type Tx = Parameters<Parameters<Db['transaction']>[0]>[0];
  */
 export type Locked = {
   state: State;
+  delivery_mode: 'release' | 'adhoc';
   type: string | null;
   prd_url: string | null;
   /**
@@ -104,7 +105,7 @@ export async function lockRequirement(tx: Tx, requirementId: string): Promise<Lo
   // `for update` 在 PG 里会撞上「FOR UPDATE cannot be applied to the nullable side
   // of an outer join」——而这里锁的本来也只是需求那一行。
   const cur = await tx.execute<Locked>(sql`
-    select r.state, r.type, r.prd_url, r.owner_member_id, m.line as owner_line,
+    select r.state, r.delivery_mode, r.type, r.prd_url, r.owner_member_id, m.line as owner_line,
            r.context, r.problem, r.outcome, r.surfaces, r.edge_cases, r.out_of_scope
       from requirements r
       left join members m on m.id = r.owner_member_id

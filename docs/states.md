@@ -36,9 +36,15 @@ design  → review     submit_review   需 PRD 链接
 review  → queue      review_pass
 review  → design     review_reject   需理由           ← 打回，回待设计
 queue   → ready      schedule        需版本 + 两个日期
+inbox   → ready      expedite        非迭代直通（条线负责人/超管，需原因）
+design  → ready      expedite        非迭代直通（条线负责人/超管，需原因）
+queue   → ready      expedite        免迭代排期（负责人/条线/超管，需原因）
 ready   → dev        clock（自动）                    需开工日
+ready   → dev        start_dev       仅非迭代需求（adhoc）手动开始开发
 dev     → test       clock（自动）                    需提测日
 test    → live       clock（自动）                    需承诺完成日
+dev     → live       launch          手动确认上线（提前发版/非迭代）
+test    → live       launch          手动确认上线（提前发版/非迭代）
 test    → dev        bounce          需新承诺日 + 理由  ← 打回开发
 shelved → inbox      restore
 ```

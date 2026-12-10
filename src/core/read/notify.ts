@@ -160,15 +160,41 @@ export function sentenceOf(type: string, payload: Payload): string {
       return '进入待设计，等负责人出正式 PRD';
     case 'requirement.review_requested':
       return '进入待评审，等你签字';
+    case 'requirement.review_passed':
+      return '评审通过，进入待排期';
     case 'requirement.review_rejected': {
       const reason = text(payload, 'reason');
       return reason ? `评审打回：${clip(reason)}，改完再提交` : '评审打回，改完再提交';
     }
+    case 'requirement.scheduled': {
+      const test = text(payload, 'commitTestAt');
+      const due = text(payload, 'commitDueAt');
+      const dates = [test ? `提测 ${test}` : null, due ? `承诺 ${due}` : null].filter(Boolean).join(' · ');
+      return dates ? `排进版本进入待开发，${dates}，留意开工` : '排进版本进入待开发，留意开工';
+    }
+    case 'requirement.auto_dev':
+      return '到开工日自动进入开发中，跟研发进度';
     case 'requirement.auto_test':
       return '进入测试中，跟测试进度';
+    case 'requirement.auto_live':
+      return '到承诺完成日自动上线，请验收';
+    case 'requirement.launched': {
+      const reason = text(payload, 'reason');
+      return reason ? `已确认上线（${clip(reason)}），请验收` : '已确认上线，请验收';
+    }
+    case 'requirement.expedited': {
+      const reason = text(payload, 'reason');
+      return reason ? `免迭代直通进入待开发：${clip(reason)}` : '免迭代直通进入待开发';
+    }
+    case 'requirement.started_dev':
+      return '非迭代需求已开始开发';
     case 'requirement.bounced': {
       const due = text(payload, 'newCommitDueAt');
       return due ? `被打回开发中，新承诺 ${due}` : '被打回开发中';
+    }
+    case 'requirement.rolled_back': {
+      const reason = text(payload, 'reason');
+      return reason ? `已回滚退回待排期：${clip(reason)}` : '已回滚退回待排期，需重排';
     }
     case 'requirement.rejected': {
       const reason = text(payload, 'reason');
@@ -182,6 +208,33 @@ export function sentenceOf(type: string, payload: Payload): string {
       const to = text(payload, 'to');
       return to ? `负责人改成 ${to}` : '换了负责人';
     }
+    case 'requirement.updated': {
+      const fields = Array.isArray(payload.fields) ? payload.fields : [];
+      const labels = fields
+        .map((item) => (typeof item === 'object' && item !== null ? (item as Payload).label : null))
+        .filter((label): label is string => typeof label === 'string' && label.length > 0);
+      return labels.length > 0 ? `更新了需求内容：${labels.join('、')}` : '更新了需求内容';
+    }
+    case 'requirement.deleted':
+      return '已删除';
+    case 'requirement.restored':
+      return '已恢复，回到收集';
+    case 'requirement.reopened': {
+      const reason = text(payload, 'reason');
+      return reason ? `退回待开发：${clip(reason)}` : '退回待开发';
+    }
+    case 'requirement.calibrated': {
+      const from = text(payload, 'from');
+      const to = text(payload, 'to');
+      const fromLabel = from === null ? '—' : (STATE_TEXT[from] ?? from);
+      const toLabel = to === null ? '—' : (STATE_TEXT[to] ?? to);
+      const reason = text(payload, 'reason');
+      return reason ? `状态校准：${fromLabel} → ${toLabel}，${clip(reason)}` : `状态校准：${fromLabel} → ${toLabel}`;
+    }
+    case 'requirement.migrated': {
+      const num = typeof payload.sourceNumber === 'number' ? payload.sourceNumber : null;
+      return num === null ? '从旧系统迁入' : `从旧系统迁入 #${num}`;
+    }
     /**
      * 状态变更（2026-11-11）：原来落到 `default` 的一句「有新的流转」——谁、从哪到哪
      * 全没有，读者只能去页面里翻。带上 from → to 的中文名，一句话就能自己判断要不要管。
@@ -194,8 +247,25 @@ export function sentenceOf(type: string, payload: Payload): string {
       const toLabel = to === null ? '—' : (STATE_TEXT[to] ?? to);
       return `${fromLabel} → ${toLabel}`;
     }
-    case 'requirement.rescheduled':
-      return '改了排期（版本 / 提测日 / 承诺完成日）';
+    case 'requirement.rescheduled': {
+      const after = typeof payload.after === 'object' && payload.after !== null && !Array.isArray(payload.after)
+        ? (payload.after as Payload)
+        : null;
+      const test = after ? text(after, 'commitTestAt') : null;
+      const due = after ? text(after, 'commitDueAt') : null;
+      const dates = [test ? `提测 ${test}` : null, due ? `承诺 ${due}` : null].filter(Boolean).join(' · ');
+      return dates ? `改了排期，${dates}` : '改了排期';
+    }
+    case 'uemaster.attached':
+      return '已补充评估材料';
+    case 'prd.fetched':
+      return '已同步最新 PRD 快照';
+    case 'release.created':
+      return '新建了发版窗口';
+    case 'release.updated':
+      return '更新了发版窗口';
+    case 'release.deleted':
+      return '删除了发版窗口';
     default: {
       const imported = text(payload, 'importedFrom');
       return imported === null ? '有新的流转' : `从「${imported}」导入`;

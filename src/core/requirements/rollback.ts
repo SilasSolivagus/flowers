@@ -63,7 +63,7 @@ export async function rollbackRelease(db: Db, actor: string, raw: unknown) {
     await moveTo(tx, requirementId, 'queue');
     await tx.execute(sql`
       update requirements
-         set release_id = null, commit_test_at = null, commit_due_at = null
+         set delivery_mode = 'release', release_id = null, commit_test_at = null, commit_due_at = null
        where id = ${requirementId}`);
 
     await recordEvent(tx, {

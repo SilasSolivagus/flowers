@@ -292,7 +292,9 @@ export async function tick(db: Db, now: Date): Promise<{ moved: Moved[]; skipped
         left join releases rel on rel.id = r.release_id
        -- 软删除的需求不再被时钟推进（P4-02）：它对外已经不存在，推进它只会往
        -- events 里写一行没人看得到、也无法解释的迁移。
-       where r.state in (${states}) and r.deleted_at is null
+       -- 非迭代需求（delivery_mode = 'adhoc'）不挂版本、由人手动开始开发与确认上线，
+       -- 时钟不干涉也不报「没有排期版本」告警。
+       where r.state in (${states}) and r.deleted_at is null and r.delivery_mode = 'release'
        order by r.id
          for update of r`);
 

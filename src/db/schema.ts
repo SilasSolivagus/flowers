@@ -287,6 +287,12 @@ export const requirements = pgTable('requirements', {
   sourceNote: text('source_note'),
 
   /**
+   * 交付模式（2026-12-10）：`release`（标准迭代，时钟按版本日期推进）| `adhoc`（非迭代/临时插单，
+   * 不挂版本、由人手动开始开发与确认上线，时钟不干涉也不报缺版本告警）。
+   */
+  deliveryMode: text('delivery_mode').notNull().default('release'),
+
+  /**
    * 软删除（P4-02）。
    *
    * 只软删、不硬删：`events` 用 `requirement_id`（无外键、可空）指向需求，

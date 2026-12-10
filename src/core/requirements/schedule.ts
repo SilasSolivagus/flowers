@@ -1,6 +1,6 @@
 import { sql } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
-import { assertTransition } from '../state-machine.js';
+import { assertTrigger } from '../state-machine.js';
 import { recordEvent } from '../events.js';
 import { AppError } from '../errors.js';
 import {
@@ -106,7 +106,7 @@ export async function schedule(db: Db, actor: string, raw: unknown) {
     // 都会在这里撞 illegal_transition。
     // 不传 ctx：这条迁移没有 prd / type 门。日期那道门（dates）不归状态机管，
     // 上面已经逐条校验完了（顺序、发版日、可解析性）。
-    assertTransition(row.state, 'ready');
+    assertTrigger(row.state, 'ready', 'schedule');
 
     // 规则 2（见上面函数注释）：没有正式 PRD 就不许离开待排期。
     // 错误码复用 `missing_prd`（与评审那道门同一个码），于是界面上「缺 PRD」只有一种
@@ -127,6 +127,7 @@ export async function schedule(db: Db, actor: string, raw: unknown) {
 
     // 日期按 ISO 写回，避免把解析出来的本地时区偏移带进 timestamptz。
     await moveTo(tx, requirementId, 'ready', sql`
+      delivery_mode = 'release',
       release_id = ${release},
       commit_test_at = ${testAt.toISOString()},
       commit_due_at = ${dueAt.toISOString()}`);

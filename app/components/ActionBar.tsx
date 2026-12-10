@@ -42,6 +42,9 @@ const LABEL: Record<DetailAction, string> = {
   shelve: '搁置',
   rollback: '回滚',
   reopen: '退回待开发',
+  launch: '确认上线',
+  expedite: '免迭代直通',
+  startDev: '开始开发',
   restore: '恢复',
 };
 
@@ -77,6 +80,12 @@ const FIELDS: Record<DetailAction, Field[]> = {
   // 回滚的原因必填：三个月后翻事件流，「为什么撤回」只有这一句话能回答。
   rollback: [{ name: 'reason', label: '原因', kind: 'text' }],
   reopen: [{ name: 'reason', label: '原因', kind: 'text' }],
+  launch: [{ name: 'reason', label: '说明', kind: 'text' }],
+  expedite: [
+    { name: 'reason', label: '原因', kind: 'text' },
+    { name: 'commitDueAt', label: '预计完成日', kind: 'date' },
+  ],
+  startDev: [],
   restore: [],
 };
 

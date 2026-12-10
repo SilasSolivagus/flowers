@@ -840,7 +840,7 @@ describe('排期（三个日期）', () => {
     const fresh = await createRequirement(db, '吕品', { ...BRIEF, title: 'a', type: 'feature', requester: 'b' });
     expect(await caught(schedule(db, '吕品', {
       requirementId: fresh.id, releaseId: rel, commitTestAt: '2026-12-01', commitDueAt: '2026-12-04',
-    }))).toMatchObject({ code: 'illegal_transition', message: '不能从「收集」直接到「待开发」' });
+    }))).toMatchObject({ code: 'illegal_transition', message: '这条需求当前在「收集」，不能执行这一步' });
     expect((await scheduledColumnsOf(fresh.id)).state).toBe('inbox');
 
     // 已经排过期的再排一次

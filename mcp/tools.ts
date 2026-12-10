@@ -228,6 +228,24 @@ export const bounceInput = z.object({
   newCommitDueAt: dateSchema,
 });
 
+/** `requirement_launch`：手动确认上线（开发中 / 测试中 → 已上线），说明可选。 */
+export const launchInput = z.object({
+  requirementId: requirementIdSchema,
+  reason: z.string().trim().optional(),
+});
+
+/** `requirement_expedite`：免迭代直通（收集 / 待设计 / 待排期 → 待开发），原因必填、预计完成日可选。 */
+export const expediteInput = z.object({
+  requirementId: requirementIdSchema,
+  reason: z.string({ required_error: '免迭代直通必须写原因' }).trim().min(1, '免迭代直通必须写原因'),
+  commitDueAt: dateSchema.optional(),
+});
+
+/** `requirement_start_dev`：非迭代需求手动开始开发（待开发 → 开发中）。 */
+export const startDevInput = z.object({
+  requirementId: requirementIdSchema,
+});
+
 /** `requirement_reject` / `requirement_shelve`：拒绝 / 搁置都必须写原因。 */
 export const terminalReasonInput = z.object({
   requirementId: requirementIdSchema,
@@ -289,6 +307,9 @@ export const LEGAL_FROM: Record<DetailAction, readonly State[]> = {
   // 回滚（2026-11-10）：只有已上线的能撤回。
   rollback: ['live'],
   reopen: ['dev'],
+  launch: ['dev', 'test'],
+  expedite: ['inbox', 'design', 'queue'],
+  startDev: ['ready'],
 };
 
 /** 一个工具的定义形状。`call` 返回**多段文本**，每段对应 MCP 结果里的一段。 */
@@ -648,6 +669,26 @@ async function reopenTool(identity: Identity, raw: unknown): Promise<string[]> {
   return [JSON.stringify(got, null, 2)];
 }
 
+async function launchTool(identity: Identity, raw: unknown): Promise<string[]> {
+  const { requirementId, reason } = parseInput(launchInput, raw);
+  const got = await SERVICES.launchRequirement(db, identity.member, { requirementId, reason });
+  return [JSON.stringify(got, null, 2)];
+}
+
+async function expediteTool(identity: Identity, raw: unknown): Promise<string[]> {
+  const { requirementId, reason, commitDueAt } = parseInput(expediteInput, raw);
+  const got = await SERVICES.expediteRequirement(db, identity.member, {
+    requirementId, reason, commitDueAt,
+  });
+  return [JSON.stringify(got, null, 2)];
+}
+
+async function startDevTool(identity: Identity, raw: unknown): Promise<string[]> {
+  const { requirementId } = parseInput(startDevInput, raw);
+  const got = await SERVICES.startDevRequirement(db, identity.member, { requirementId });
+  return [JSON.stringify(got, null, 2)];
+}
+
 async function rescheduleTool(identity: Identity, raw: unknown): Promise<string[]> {
   const input = parseInput(rescheduleInput, raw);
   const got = await SERVICES.reschedule(db, identity.member, input);
@@ -995,6 +1036,36 @@ export const TOOLS: readonly ToolDef[] = [
       + '与 requirement_bounce 不同：那是「测试没过」，这是「还没真正开始」。'
       + '版本与承诺日保留，改日期用 requirement_reschedule。',
     call: reopenTool,
+  }),
+  tool({
+    name: 'requirement_launch',
+    title: '确认上线（开发中 / 测试中 → 已上线）',
+    scope: 'write',
+    action: 'launch',
+    inputSchema: launchInput,
+    purpose: '提前发版或不跟随固定迭代上线的需求，由负责人 / 条线负责人 / 超管手动确认上线，'
+      + '说明可选（不填记「手动确认上线」）。不要再调超管的 requirement_calibrate 改已上线。',
+    call: launchTool,
+  }),
+  tool({
+    name: 'requirement_expedite',
+    title: '免迭代直通（收集 / 待设计 / 待排期 → 待开发）',
+    scope: 'write',
+    action: 'expedite',
+    inputSchema: expediteInput,
+    purpose: '不跟大版本迭代或临时插单的需求，标记为非迭代模式（delivery_mode=adhoc）并进入「待开发」，'
+      + '原因必填、预计完成日可选。从「收集 / 待设计」直通仅条线负责人与超管可签发；从「待排期」直通允许负责人本人操作。',
+    call: expediteTool,
+  }),
+  tool({
+    name: 'requirement_start_dev',
+    title: '开始开发（待开发 → 开发中，仅非迭代）',
+    scope: 'write',
+    action: 'startDev',
+    inputSchema: startDevInput,
+    purpose: '非迭代需求（delivery_mode=adhoc）没有版本开工日，由负责人 / 条线负责人 / 超管手动开始开发。'
+      + '标准迭代需求仍按版本开工日由时钟自动推进。',
+    call: startDevTool,
   }),
   tool({
     name: 'requirement_bounce',
