@@ -84,9 +84,10 @@ export function routeOwnerMember(
   if (/(收益|变现|会员|vip|付费|支付|广告|商品|拼多多|淘宝|天猫|京东|兑换|商业|促销|拉新|返佣|买量|包量|打赏|套餐|权益)/.test(text)) {
     return pick('赵越');
   }
-  if (/(b端|后台|风控|直链|openapi|商户|企业|白名单|审核|管理台|运营后台|投诉|退款)/.test(text)) {
+  if (/(b端|直链|openapi|商户|企业|企业版|政企|sdk|api|大客户|对象存储|s3|图床|托管)/.test(text)) {
     return pick('李嘉');
   }
+  // 功能组（含风控、审核、安全、C端基础体验与客户端）默认指向吕正豪
   return pick('吕正豪');
 }
 
