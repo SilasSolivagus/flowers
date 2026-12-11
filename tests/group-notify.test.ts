@@ -8,7 +8,8 @@ import {
 } from '../src/core/notify/group.js';
 import type { Release } from '../src/core/read/version.js';
 import {
-  activeReleases, dueToday, releaseText, todayInShanghai, versionCard, workdaysBetween,
+  activeReleases, dailyImageTitle, defaultRelease, dueToday, itemProgress, releaseText,
+  selectInFlightItems, todayInShanghai, versionCard, workdaysBetween,
 } from '../src/core/read/version-daily.js';
 import { resetDb, seedPeople } from './helpers/db.js';
 
@@ -61,10 +62,17 @@ describe('状态变动：一条事件一条消息，版式与 Flower 一致', ()
     expect(lines).toHaveLength(4);
   });
 
-  it('八种事件各有各的抬头与颜色（坏消息 warning、进展 info）', () => {
+  it('全部群播报事件各有各的抬头与颜色（坏消息 warning、进展 info），无漏网', () => {
     const tone = (type: string) => /^<font color="(\w+)">/.exec(renderEventMessage(item({ type }), BASE)!)![1];
     const label = (type: string) => /^<font color="\w+">([^<]+)</.exec(renderEventMessage(item({ type }), BASE)!)![1];
 
+    // 穷举 GROUP_EVENT_TYPES，防止新增事件后漏配文案或颜色
+    for (const eventType of GROUP_EVENT_TYPES) {
+      const rendered = renderEventMessage(item({ type: eventType }), BASE);
+      expect(rendered, `事件 ${eventType} 不得返回 null`).not.toBeNull();
+    }
+
+    expect(label('requirement.created')).toBe('新需求入池');
     expect(label('requirement.owner_assigned')).toBe('需求认领');
     expect(label('requirement.evaluated')).toBe('立项');
     expect(label('requirement.review_requested')).toBe('提交评审');
@@ -73,7 +81,9 @@ describe('状态变动：一条事件一条消息，版式与 Flower 一致', ()
     expect(label('requirement.shelved')).toBe('需求搁置');
     expect(label('requirement.auto_live')).toBe('版本上线 · 待验收');
     expect(label('requirement.rolled_back')).toBe('回滚');
+    expect(label('requirement.restored')).toBe('需求恢复');
 
+    expect(tone('requirement.created')).toBe('info');
     expect(tone('requirement.review_passed')).toBe('info');
     expect(tone('requirement.auto_live')).toBe('info');
     expect(tone('requirement.evaluated')).toBe('info');
@@ -81,6 +91,29 @@ describe('状态变动：一条事件一条消息，版式与 Flower 一致', ()
     expect(tone('requirement.shelved')).toBe('warning');
     expect(tone('requirement.rolled_back')).toBe('warning');
     expect(tone('requirement.owner_assigned')).toBe('comment');
+    expect(tone('requirement.restored')).toBe('comment');
+  });
+
+  it('新建入池：展示负责人与提出人，不画空状态流转', () => {
+    const withOwner = renderEventMessage(item({
+      type: 'requirement.created',
+      payload: { number: 860, title: '直链超高突发流量自动风控封禁', source: '领导需求' },
+      requester: '饶阳明',
+      ownerName: '李嘉',
+    }), BASE)!;
+    expect(withOwner).toContain('<font color="info">新需求入池</font><font color="comment"> · 123云盘</font>');
+    expect(withOwner).toContain('> 负责人　<font color="info">李嘉</font>');
+    expect(withOwner).toContain('> 提出人　饶阳明');
+    expect(withOwner).not.toContain('> 状态');
+
+    const unassigned = renderEventMessage(item({
+      type: 'requirement.created',
+      payload: { number: 861 },
+      requester: '王妍',
+      ownerName: null,
+    }), BASE)!;
+    expect(unassigned).not.toContain('> 负责人');
+    expect(unassigned).toContain('> 提出人　王妍');
   });
 
   it('认领变的是负责人，不是状态：第二段写「负责人」', () => {
@@ -104,7 +137,6 @@ describe('状态变动：一条事件一条消息，版式与 Flower 一致', ()
 
   it('认不出的类型返回 null（不发一句空话）', () => {
     expect(renderEventMessage(item({ type: 'requirement.updated' }), BASE)).toBeNull();
-    expect(renderEventMessage(item({ type: 'requirement.created' }), BASE)).toBeNull();
   });
 });
 
@@ -119,6 +151,24 @@ describe('去重：一条事件只播一次', () => {
       returning seq`)).rows[0]!;
     return Number(ev.seq);
   }
+
+  it('新建入池事件会被待播队列捞出并带回负责人姓名', async () => {
+    const owner = people[0]!;
+    const req = (await db.execute<{ id: string }>(sql`
+      insert into requirements (title, state, requester, owner_member_id)
+      values ('直链超高突发流量自动风控封禁', 'inbox', '饶阳明', ${owner.id})
+      returning id`)).rows[0]!;
+    const ev = (await db.execute<{ seq: number }>(sql`
+      insert into events (requirement_id, actor, type, payload)
+      values (${req.id}, '房超', 'requirement.created', '{"number":860}'::jsonb)
+      returning seq`)).rows[0]!;
+
+    const rows = await pendingGroupEvents(db);
+    const hit = rows.find((r) => r.seq === Number(ev.seq));
+    expect(hit).toBeDefined();
+    expect(hit?.ownerName).toBe(owner.name);
+    expect(hit?.requester).toBe('饶阳明');
+  });
 
   it('没播过 → 出现；台账记了 evt:<seq> → 不再出现', async () => {
     const seq = await seedEvent('requirement.review_passed');
@@ -170,14 +220,24 @@ describe('版本每日进展：一张 template_card，字段与 Flower 的概览
     };
   }
 
-  it('只播「发版日在过去 7 天到未来 45 天」的版本', () => {
+  it('只播「发版日在过去 7 天到未来 45 天」的版本，且排除已过发版日且全部上线的版本', () => {
     const list = [
-      release({ name: '刚发完', releaseDate: '2026-11-05T00:00:00+08:00' }),
-      release({ name: '正在做', releaseDate: '2026-11-24T00:00:00+08:00' }),
-      release({ name: '远古', releaseDate: '2026-09-01T00:00:00+08:00' }),
-      release({ name: '太远', releaseDate: '2027-03-01T00:00:00+08:00' }),
+      release({ name: '刚发完', releaseDate: '2026-11-05T00:00:00+08:00', inFlight: 0, shipped: 3 }),
+      release({ name: '过期未发完', releaseDate: '2026-11-05T00:00:00+08:00', inFlight: 1, shipped: 2 }),
+      release({ name: '今天发完', releaseDate: '2026-11-10T00:00:00+08:00', inFlight: 0, shipped: 3 }),
+      release({ name: '正在做', releaseDate: '2026-11-24T00:00:00+08:00', inFlight: 2 }),
+      release({ name: '远古', releaseDate: '2026-09-01T00:00:00+08:00', inFlight: 1 }),
+      release({ name: '太远', releaseDate: '2027-03-01T00:00:00+08:00', inFlight: 1 }),
     ];
-    expect(activeReleases(list, today).map((r) => r.name)).toEqual(['刚发完', '正在做']);
+    expect(activeReleases(list, today).map((r) => r.name)).toEqual(['过期未发完', '今天发完', '正在做']);
+    expect(defaultRelease([
+      release({ name: '刚发完', releaseDate: '2026-11-05T00:00:00+08:00', inFlight: 0, shipped: 3 }),
+      release({ name: '正在做', releaseDate: '2026-11-24T00:00:00+08:00', inFlight: 2 }),
+    ], today)?.name).toBe('正在做');
+    expect(defaultRelease([
+      release({ name: '老版本', releaseDate: '2026-09-01T00:00:00+08:00', inFlight: 0 }),
+      release({ name: '刚发完', releaseDate: '2026-11-05T00:00:00+08:00', inFlight: 0 }),
+    ], today)?.name).toBe('刚发完');
   });
 
   it('卡片字段：标题带 MM-DD、辅助信息带发版日与剩余工作日、关键数据是进度、三项统计', () => {
@@ -226,6 +286,46 @@ describe('版本每日进展：一张 template_card，字段与 Flower 的概览
       name: 'x', releaseDate: '2026-11-24T00:00:00+08:00',
       requirements: [req(1, 'live', '2026-11-10T00:00:00+08:00'), req(2, 'dev', '2026-11-10T00:00:00+08:00')],
     }), today)).toEqual([2]);
+  });
+
+  it('日报图主标题不出现 ?：今天 / 已过 / 还剩 N 个工作日', () => {
+    expect(dailyImageTitle('2026-11-10T00:00:00+08:00', today)).toBe('11/10 今天发版');
+    expect(dailyImageTitle('2026-11-05T00:00:00+08:00', today)).toBe('11/05 已过发版日');
+    expect(dailyImageTitle('2026-11-24T00:00:00+08:00', today)).toBe('11/24 发版，还剩 10 个工作日');
+  });
+
+  it('在途需求默认全量展示，超过 10 条时延期优先并截断到 10 条', () => {
+    const small = release({
+      name: '小版本',
+      releaseDate: '2026-11-24T00:00:00+08:00',
+      requirements: [
+        req(1, 'live', '2026-11-05T00:00:00+08:00'),
+        req(2, 'ready', '2026-11-20T00:00:00+08:00'),
+        req(3, 'dev', '2026-11-20T00:00:00+08:00'),
+        req(4, 'test', '2026-11-20T00:00:00+08:00'),
+      ],
+      inFlight: 3, shipped: 1,
+    });
+    const smallPicked = selectInFlightItems(small);
+    expect(smallPicked.total).toBe(3);
+    expect(smallPicked.omitted).toBe(0);
+    expect(smallPicked.items.map((r) => r.number)).toEqual([2, 3, 4]);
+    expect(smallPicked.items.map((r) => itemProgress(r.state))).toEqual([0, 20, 60]);
+
+    const manyReqs = Array.from({ length: 12 }, (_, idx) =>
+      req(idx + 1, 'dev', '2026-11-20T00:00:00+08:00', idx === 10 || idx === 11));
+    manyReqs.push(req(99, 'live', '2026-11-10T00:00:00+08:00'));
+    const big = release({
+      name: '大版本',
+      releaseDate: '2026-11-24T00:00:00+08:00',
+      requirements: manyReqs,
+      inFlight: 12, shipped: 1, late: 2,
+    });
+    const bigPicked = selectInFlightItems(big);
+    expect(bigPicked.total).toBe(12);
+    expect(bigPicked.omitted).toBe(2);
+    expect(bigPicked.items).toHaveLength(10);
+    expect(bigPicked.items.slice(0, 2).map((r) => r.number)).toEqual([11, 12]);
   });
 });
 

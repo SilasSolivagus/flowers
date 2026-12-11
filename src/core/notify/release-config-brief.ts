@@ -1,0 +1,175 @@
+import { sql } from 'drizzle-orm';
+import type { Db } from '../../db/client.js';
+import { configSheetUrl } from '../sheet/config-sheet.js';
+import { enqueueOutbox, resolveOutboxBin, sendWebhook } from './wecom.js';
+
+export const KIND_RELEASE_CONFIG = 'release_config';
+
+export type ReleaseConfigItem = {
+  number: number;
+  title: string;
+  owner: string | null;
+  configCheck: 'pending' | 'passed';
+};
+
+export type ReleaseConfigGroup = {
+  releaseId: string;
+  releaseName: string;
+  releaseDate: string;
+  pending: ReleaseConfigItem[];
+  passed: ReleaseConfigItem[];
+};
+
+export function renderReleaseConfigBrief(
+  group: ReleaseConfigGroup,
+  sheetUrl: string = configSheetUrl(),
+): string | null {
+  const total = group.pending.length + group.passed.length;
+  if (total === 0) return null;
+
+  if (group.pending.length === 0) {
+    return [
+      `**${group.releaseName} 发版前业务配置自检已全部通过**`,
+      `> 共 ${group.passed.length} 项涉及业务配置的需求已完成预发核对，可正常发版`,
+      `[查看业务配置自检总表](${sheetUrl})`,
+    ].join('\n');
+  }
+
+  const pendingLines = group.pending.map(item => {
+    const who = item.owner?.trim() || '未指派';
+    return `> - PAN-${item.number} ${item.title}（${who}）`;
+  });
+  const lines = [
+    `**${group.releaseName} 发版前尚有 ${group.pending.length} 项业务配置待预发自检**`,
+    ...pendingLines,
+  ];
+  if (group.passed.length > 0) {
+    lines.push(`> 已通过：${group.passed.length} 项`);
+  }
+  lines.push(`[查看业务配置自检总表](${sheetUrl})`);
+  return lines.join('\n');
+}
+
+export function tomorrowDateKeyInShanghai(now: Date = new Date()): string {
+  const shanghaiMs = now.getTime() + 8 * 60 * 60 * 1000 + 24 * 60 * 60 * 1000;
+  return new Date(shanghaiMs).toISOString().slice(0, 10);
+}
+
+export async function listReleaseConfigGroupsForDate(
+  db: Db,
+  targetDateKey: string,
+): Promise<ReleaseConfigGroup[]> {
+  type Row = {
+    release_id: string;
+    release_name: string;
+    release_date: string;
+    number: number;
+    title: string;
+    owner: string | null;
+    config_check: 'pending' | 'passed';
+  };
+  const res = await db.execute<Row>(sql`
+    select rel.id as release_id,
+           rel.name as release_name,
+           to_char(rel.release_date at time zone 'Asia/Shanghai', 'YYYY-MM-DD') as release_date,
+           r.number,
+           r.title,
+           m.name as owner,
+           r.config_check
+      from releases rel
+      join requirements r on r.release_id = rel.id
+      left join members m on m.id = r.owner_member_id
+     where rel.deleted_at is null
+       and r.deleted_at is null
+       and r.state not in ('rejected', 'shelved')
+       and r.config_check in ('pending', 'passed')
+       and to_char(rel.release_date at time zone 'Asia/Shanghai', 'YYYY-MM-DD') = ${targetDateKey}
+     order by rel.release_date asc, rel.name asc, r.number asc`);
+
+  const byRelease = new Map<string, ReleaseConfigGroup>();
+  for (const row of res.rows) {
+    let group = byRelease.get(row.release_id);
+    if (!group) {
+      group = {
+        releaseId: row.release_id,
+        releaseName: row.release_name,
+        releaseDate: row.release_date,
+        pending: [],
+        passed: [],
+      };
+      byRelease.set(row.release_id, group);
+    }
+    const item: ReleaseConfigItem = {
+      number: row.number,
+      title: row.title,
+      owner: row.owner,
+      configCheck: row.config_check,
+    };
+    if (row.config_check === 'pending') group.pending.push(item);
+    else group.passed.push(item);
+  }
+  return [...byRelease.values()];
+}
+
+export async function dispatchReleaseConfigBriefs(
+  db: Db,
+  opts: {
+    webhook: string;
+    target?: string;
+    targetDateKey?: string;
+    dryRun?: boolean;
+    sheetUrl?: string;
+    send?: (webhook: string, markdown: string) => ReturnType<typeof sendWebhook>;
+  },
+) {
+  const targetDateKey = opts.targetDateKey ?? tomorrowDateKeyInShanghai();
+  const groups = await listReleaseConfigGroupsForDate(db, targetDateKey);
+  const outboxBin = opts.send ? null : resolveOutboxBin();
+  const send = opts.send ?? sendWebhook;
+  const sent: string[] = [];
+  const skipped: string[] = [];
+  const failed: Array<{ releaseName: string; message: string }> = [];
+  const previews: Array<{ releaseName: string; ref: string; markdown: string }> = [];
+
+  for (const group of groups) {
+    const markdown = renderReleaseConfigBrief(group, opts.sheetUrl);
+    if (!markdown) continue;
+    const ref = `release-config:${group.releaseId}:${targetDateKey}`;
+    const already = (await db.execute<{ n: number }>(sql`
+      select count(*)::int as n from group_posts
+       where kind = ${KIND_RELEASE_CONFIG} and ref = ${ref} and status = 'sent'`)).rows[0]?.n ?? 0;
+    if (already > 0) {
+      skipped.push(group.releaseName);
+      continue;
+    }
+    if (opts.dryRun) {
+      previews.push({ releaseName: group.releaseName, ref, markdown });
+      continue;
+    }
+    await db.execute(sql`
+      insert into group_posts (kind, ref, content, status)
+      values (${KIND_RELEASE_CONFIG}, ${ref}, ${markdown}, 'pending')
+      on conflict (kind, ref) do nothing`);
+    const result = outboxBin !== null
+      ? await enqueueOutbox({
+        channel: 'webhook',
+        target: opts.target ?? 'rd_leaders',
+        type: 'markdown',
+        dedupKey: `flowers-${ref}`,
+        content: markdown,
+      }, { bin: outboxBin })
+      : await send(opts.webhook, markdown);
+    if (result.ok) {
+      await db.execute(sql`
+        update group_posts set status = 'sent', posted_at = now(), attempts = attempts + 1
+         where kind = ${KIND_RELEASE_CONFIG} and ref = ${ref}`);
+      sent.push(group.releaseName);
+    } else {
+      await db.execute(sql`
+        update group_posts set status = 'failed', error = ${result.message}, attempts = attempts + 1
+         where kind = ${KIND_RELEASE_CONFIG} and ref = ${ref}`);
+      failed.push({ releaseName: group.releaseName, message: result.message });
+    }
+  }
+  return { targetDateKey, groupsCount: groups.length, sent, skipped, failed, previews };
+}

@@ -116,10 +116,10 @@ describe('跑批：冷却与「发不出去也不炸」', () => {
     expect(second.sent).not.toContain('group_failed');
   });
 
-  it('P1–P3 是 3 天冷却，P0 仍是 6 小时', () => {
+  it('P1–P3 是 7 天冷却，P0 仍是 6 小时', () => {
     expect(COOLDOWN_MINUTES_BY_LEVEL.p0).toBe(360);
-    expect(COOLDOWN_MINUTES_BY_LEVEL.p1).toBe(4320);
-    expect(COOLDOWN_MINUTES_BY_LEVEL.p3).toBe(4320);
+    expect(COOLDOWN_MINUTES_BY_LEVEL.p1).toBe(10080);
+    expect(COOLDOWN_MINUTES_BY_LEVEL.p3).toBe(10080);
   });
 
   it('过了冷却窗口会再发一次', async () => {

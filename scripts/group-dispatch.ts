@@ -40,16 +40,23 @@ import {
 import { listReleases } from '../src/core/read/version.js';
 import { todayInShanghai, versionCards } from '../src/core/read/version-daily.js';
 
-type Args = { daily: boolean; dryRun: boolean; limit: number; webhook: string | null; init: boolean };
+type Args = { daily: boolean; dryRun: boolean; limit: number; webhook: string | null; init: boolean; watermark: number | null };
 
 function parseArgs(argv: string[]): Args {
-  const args: Args = { daily: false, dryRun: false, limit: BATCH_MAX, webhook: null, init: false };
+  const args: Args = { daily: false, dryRun: false, limit: BATCH_MAX, webhook: null, init: false, watermark: null };
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     if (arg === '--daily') { args.daily = true; continue; }
     if (arg === '--events') { args.daily = false; continue; }
     if (arg === '--dry-run') { args.dryRun = true; continue; }
     if (arg === '--init') { args.init = true; continue; }
+    if (arg === '--watermark') {
+      const value = Number(argv[i + 1]);
+      if (!Number.isFinite(value) || value < 0) throw new Error('--watermark 要一个非负整数');
+      args.watermark = Math.floor(value);
+      i += 1;
+      continue;
+    }
     if (arg === '--limit') {
       const value = Number(argv[i + 1]);
       if (!Number.isFinite(value) || value <= 0) throw new Error('--limit 要一个正整数');
@@ -77,7 +84,10 @@ try {
     process.stdout.write(`已保存团队群 webhook（末 4 位 …${saved.slice(-4)}）\n`);
   }
 
-  if (args.init) {
+  if (args.watermark !== null) {
+    const seq = await writeWatermark(db, args.watermark);
+    process.stdout.write(`已设置起始水位：events.seq <= ${seq} 的历史事件不再补播。\n`);
+  } else if (args.init) {
     const seq = await writeWatermark(db);
     process.stdout.write(`已记下起始水位：events.seq <= ${seq} 的历史事件不再补播。\n`);
   }
@@ -156,16 +166,22 @@ try {
     } else {
       const ready = items.map((item) => ({ item, content: renderEventMessage(item, baseUrl) }))
         .filter((row): row is { item: typeof items[number]; content: string } => row.content !== null);
+      const MAX_VISIBLE = 8;
+      const shown = ready.slice(0, MAX_VISIBLE);
+      const hiddenCount = ready.length - shown.length;
       const chunks: string[] = [];
       if (ready.length === 1) chunks.push(ready[0]!.content);
       else {
         let chunk = `**需求状态变动（${ready.length} 条）**`;
-        for (const row of ready) {
-          const candidate = `${chunk}\n\n---\n\n${row.content}`;
-          if (Buffer.byteLength(candidate, 'utf8') > 3900 && chunk !== `**需求状态变动（${ready.length} 条）**`) {
+        for (const row of shown) {
+          const candidate = `${chunk}\n\n${row.content}`;
+          if (Buffer.byteLength(candidate, 'utf8') > 3800 && chunk !== `**需求状态变动（${ready.length} 条）**`) {
             chunks.push(chunk);
             chunk = `**需求状态变动（${ready.length} 条，续）**\n\n${row.content}`;
           } else chunk = candidate;
+        }
+        if (hiddenCount > 0) {
+          chunk = `${chunk}\n\n> 其余 ${hiddenCount} 条变动请前往 [需求看板查看](${baseUrl})`;
         }
         if (chunk !== `**需求状态变动（${ready.length} 条）**`) chunks.push(clipBytes(chunk, 3900));
       }

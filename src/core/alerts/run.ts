@@ -40,9 +40,9 @@ export const ALERT_PREFIX = 'alert.';
  */
 export const COOLDOWN_MINUTES_BY_LEVEL: Record<string, number> = {
   p0: 360,
-  p1: 4320,
-  p2: 4320,
-  p3: 4320,
+  p1: 10080,
+  p2: 10080,
+  p3: 10080,
 };
 
 /** 兼容旧调用点：默认冷却（P0 那一档）。 */
@@ -142,6 +142,12 @@ export async function buildSnapshot(deps: AlertDeps = {}): Promise<Snapshot> {
      where r.deleted_at is null and r.state = 'ready'
        and v.release_date between now() and now() + interval '3 days'`);
 
+  const unverifiedConfig = sql`r.deleted_at is null and r.state in ('dev','test') and r.config_check = 'pending'
+    and exists (select 1 from releases rel where rel.id = r.release_id
+      and rel.deleted_at is null and rel.release_date <= now() + interval '2 days')`;
+  const unverifiedConfigNearRelease = await countSince(sql`
+    select count(*)::int as n from requirements r where ${unverifiedConfig}`);
+
   const unboundMembers = await countSince(sql`
     select count(*)::int as n from members
      where deactivated_at is null
@@ -196,6 +202,7 @@ export async function buildSnapshot(deps: AlertDeps = {}): Promise<Snapshot> {
       and r.state not in ('live','rejected','shelved') and r.commit_due_at < now()`),
     release_untested: await mentionRows(sql`${OWNER_AND_LEAD}
       and r.release_id is not null and r.state = 'ready'`),
+    unverified_config_near_release: await mentionRows(sql`${OWNER_AND_LEAD} and ${unverifiedConfig}`),
     personal_failed: await mentionRows(sql`
       select distinct u.wecom_userid as userid, u.name as name, false as lead
         from notify_deliveries d join members u on u.id = d.member_id
@@ -238,6 +245,11 @@ export async function buildSnapshot(deps: AlertDeps = {}): Promise<Snapshot> {
        where r.deleted_at is null and r.state = 'ready'
          and v.release_date between now() and now() + interval '3 days'
        order by v.release_date asc limit 3`),
+    unverified_config_near_release: await sample(sql`
+      select 'PAN-' || r.number || ' ' || left(r.title, 18) || ' · ' || coalesce(m.name, '未指派') as label
+        from requirements r left join members m on m.id = r.owner_member_id
+       where ${unverifiedConfig}
+       order by r.number limit 3`),
     member_unbound: await sample(sql`
       select name as label from members
        where deactivated_at is null
@@ -271,7 +283,7 @@ export async function buildSnapshot(deps: AlertDeps = {}): Promise<Snapshot> {
     samples, mentions,
     groupFailedRecent, sheetFailed, cronAgeMinutes, wecomAuthorized, gateEdge, gateUpstream,
     personalFailedRecent, queueBacklog, stuck, inboxOverdue,
-    lateReleases, untestedNearRelease, unboundMembers, duplicateTitles,
+    lateReleases, untestedNearRelease, unverifiedConfigNearRelease, unboundMembers, duplicateTitles,
   };
 }
 
