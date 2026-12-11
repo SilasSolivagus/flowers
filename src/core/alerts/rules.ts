@@ -83,7 +83,7 @@ export type Snapshot = {
 /** 每个定时任务允许的最大静默（分钟）。2 倍周期 + 余量。 */
 export const CRON_LIMITS: Record<string, number> = {
   'wecom-dispatch': 15, // 每 5 分钟
-  'group-dispatch': 15, // 每 5 分钟
+  'group-dispatch': 70, // 工作时段每 30 分钟
   'sheet-sync': 30, // 每 10 分钟
 };
 

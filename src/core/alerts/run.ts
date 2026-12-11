@@ -91,9 +91,19 @@ export async function buildSnapshot(deps: AlertDeps = {}): Promise<Snapshot> {
     select count(*)::int as n from sheet_sync
      where state = 'failed'`);
 
-  const now = (deps.now ?? (() => new Date()))().getTime();
+  const nowDate = (deps.now ?? (() => new Date()))();
+  const now = nowDate.getTime();
+  const shanghaiHour = (nowDate.getUTCHours() + 8) % 24;
+  const shanghaiMinute = nowDate.getUTCMinutes();
+  const inGroupWorkWindow = shanghaiHour > 9 || (shanghaiHour === 9 && shanghaiMinute >= 5);
+  const isGroupQuietWindow = shanghaiHour >= 21 || !inGroupWorkWindow;
   const cronAgeMinutes: Record<string, number> = {};
   for (const [task, file] of Object.entries(deps.cronLogs ?? DEFAULT_CRON_LOGS)) {
+    if (task === 'group-dispatch' && isGroupQuietWindow) {
+      // group-dispatch 仅在 09:00-20:59 运行，夜间静默期不算停摆
+      cronAgeMinutes[task] = 0;
+      continue;
+    }
     try {
       cronAgeMinutes[task] = (now - statSync(file).mtimeMs) / 60_000;
     } catch {
