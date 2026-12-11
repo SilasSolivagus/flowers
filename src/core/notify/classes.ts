@@ -106,6 +106,7 @@ export const EVENT_CLASS: Readonly<Record<string, EventClass>> = {
   'requirement.rolled_back': 'outcome',
 
   // ── change：一般变动 ────────────────────────────────────────────────────
+  'requirement.config_check_updated': 'change', // 后台配置自检
   'requirement.created': 'change',          // 新建（进入收集）
   'requirement.owner_assigned': 'change',   // 换负责人 / 认领
   'requirement.updated': 'change',          // 描述更新
@@ -113,6 +114,7 @@ export const EVENT_CLASS: Readonly<Record<string, EventClass>> = {
   'requirement.restored': 'change',         // 恢复
   'requirement.rescheduled': 'change',      // 改排期（版本页 / MCP，2026-11-11）
   'requirement.reopened': 'change',         // 退回待开发（2026-11-11）
+  'requirement.unscheduled': 'change',      // 移出版本退回待排期（2026-12-11）
   'requirement.expedited': 'change',        // 免迭代直通（2026-12-10）
   'requirement.started_dev': 'change',      // 非迭代开始开发（2026-12-10）
   'requirement.calibrated': 'change',       // 状态校准（超管，2026-11-11）

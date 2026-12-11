@@ -174,6 +174,8 @@ export function sentenceOf(type: string, payload: Payload): string {
     }
     case 'requirement.auto_dev':
       return '到开工日自动进入开发中，跟研发进度';
+    case 'requirement.config_check_updated':
+      return '已更新业务配置自检状态';
     case 'requirement.auto_test':
       return '进入测试中，跟测试进度';
     case 'requirement.auto_live':
@@ -222,6 +224,12 @@ export function sentenceOf(type: string, payload: Payload): string {
     case 'requirement.reopened': {
       const reason = text(payload, 'reason');
       return reason ? `退回待开发：${clip(reason)}` : '退回待开发';
+    }
+    case 'requirement.unscheduled': {
+      const reason = text(payload, 'reason');
+      const release = text(payload, 'release');
+      const prefix = release ? `已从 ${release} 移出退回待排期` : '已移出版本退回待排期';
+      return reason ? `${prefix}：${clip(reason)}` : prefix;
     }
     case 'requirement.calibrated': {
       const from = text(payload, 'from');
@@ -610,6 +618,7 @@ export type DeliveryCandidate = {
   requirementId: string | null;
   number: number | null;
   title: string | null;
+  configCheck: string | null;
   /** 企微消息的第一行（加粗）：`PAN-12「导出任务队列」`；成员级提醒是一句抬头。 */
   headline: string;
   /** 第二行：一句话说清发生了什么、要他做什么。 */
@@ -624,9 +633,9 @@ export async function pendingDeliveries(
   opts: { channel: Channel; limit?: number },
 ): Promise<DeliveryCandidate[]> {
   const limit = limitOf(opts.limit);
-  const res = await db.execute<NoticeRow>(sql`
+  const res = await db.execute<NoticeRow & { config_check: string | null }>(sql`
     select e.seq, e.at, e.actor, e.type, e.requirement_id, e.payload,
-           r.number, r.title,
+           r.number, r.title, r.config_check,
            0 as last_seq
       ${EVENTS_FROM}
       left join notify_deliveries d
@@ -660,6 +669,7 @@ export async function pendingDeliveries(
       requirementId: row.requirement_id,
       number,
       title: row.title,
+      configCheck: row.config_check,
       headline,
       sentence,
     };

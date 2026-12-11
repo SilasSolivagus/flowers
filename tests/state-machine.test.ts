@@ -100,8 +100,8 @@ function caught(fn: () => unknown): AppError {
 }
 
 describe('state machine', () => {
-  it('21 条合法转移都能过（2026-12-10 加免迭代直通 / 非迭代开工 / 手动确认上线）', () => {
-    expect(TRANSITIONS).toHaveLength(21);
+  it('24 条合法转移都能过（2026-12-11 加移出版本 unschedule）', () => {
+    expect(TRANSITIONS).toHaveLength(24);
     // ctx 把**两道门**都喂满（Ruling 2 之后 `inbox → design` 也要核心三问）：
     // 这条用例判的是「表里的边都走得通」，不是「门开不开」——门由下面几条各自的用例判。
     for (const t of TRANSITIONS) {
@@ -133,6 +133,10 @@ describe('state machine', () => {
       { from: 'test', to: 'dev', trigger: 'bounce' },
       // 退回待开发（2026-11-11）：开发中 → 待开发。
       { from: 'dev', to: 'ready', trigger: 'reopen' },
+      // 移出版本（2026-12-11）：待开发 / 开发中 / 测试中 → 待排期。
+      { from: 'ready', to: 'queue', trigger: 'unschedule' },
+      { from: 'dev', to: 'queue', trigger: 'unschedule' },
+      { from: 'test', to: 'queue', trigger: 'unschedule' },
       { from: 'shelved', to: 'inbox', trigger: 'restore' },
       // 回滚（2026-11-10）：唯一一条倒着走的边，落到 queue 而不是 dev。
       { from: 'live', to: 'queue', trigger: 'rollback' },

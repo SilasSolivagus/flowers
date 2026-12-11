@@ -3,9 +3,14 @@ import { readFileSync, readdirSync, statSync } from 'node:fs';
 import path from 'node:path';
 
 import { db } from '../db/client.js';
-import { authenticate } from '../../mcp/tokens.js';
-import { runTool, toolByName } from '../../mcp/tools.js';
+import { authenticate, scopeAllows } from '../../mcp/tokens.js';
+import { runTool, toolByName, updateInput } from '../../mcp/tools.js';
 import { AppError } from '../core/errors.js';
+import {
+  setConfigMode, getConfigChecklist, uploadConfigScreenshot, verifyConfigItems,
+} from '../core/requirements/config-check.js';
+import { CreateInput } from '../core/requirements/create.js';
+import { updateRequirement } from '../core/requirements/manage.js';
 import { uploadArtifact } from '../core/uemaster/upload.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 
@@ -40,6 +45,7 @@ type Route = {
   /** 路径模式，`:id` 是占位符。 */
   pattern: string;
   tool?: string;
+  service?: (dbConn: typeof db, actor: string, args: Record<string, unknown>) => Promise<unknown>;
   /** 从请求拼工具入参。 */
   args?: (ctx: RouteContext) => Record<string, unknown>;
 };
@@ -62,6 +68,7 @@ const ACTIONS: Record<string, string> = {
   shelve: 'requirement_shelve',
   restore: 'requirement_restore',
   reopen: 'requirement_reopen',
+  unschedule: 'requirement_unschedule',
   launch: 'requirement_launch',
   expedite: 'requirement_expedite',
   'start-dev': 'requirement_start_dev',
@@ -73,7 +80,24 @@ const ACTIONS: Record<string, string> = {
   assign: 'requirement_assign',
 };
 
+const patchInput = updateInput.extend({ configCheck: CreateInput.shape.configCheck });
+
 const ROUTES: Route[] = [
+  {
+    method: 'POST', pattern: '/requirements/:id/config-mode', service: setConfigMode,
+    args: ({ params, body }) => ({ requirementId: params.id, mode: body.mode }),
+  },
+  {
+    method: 'GET', pattern: '/requirements/:id/config-items', service: getConfigChecklist,
+    args: ({ params, query }) => ({ requirementId: params.id, refresh: query.get('refresh') === '1' }),
+  },
+  {
+    method: 'POST', pattern: '/requirements/:id/config-verify', service: verifyConfigItems,
+    args: ({ params, body }) => ({ requirementId: params.id, recordIds: body.recordIds }),
+  },
+  {
+    method: 'POST', pattern: '/requirements/:id/config-screenshots',
+  },
   { method: 'GET', pattern: '/board', tool: 'requirement_list', args: () => ({}) },
   {
     method: 'GET',
@@ -104,7 +128,11 @@ const ROUTES: Route[] = [
   {
     method: 'PATCH',
     pattern: '/requirements/:id',
-    tool: 'requirement_update',
+    service: (dbConn, actor, args) => {
+      const parsed = patchInput.safeParse(args);
+      if (!parsed.success) throw new AppError('invalid', parsed.error.issues[0]!.message);
+      return updateRequirement(dbConn, actor, parsed.data);
+    },
     args: ({ params, body }) => ({ ...body, requirementId: params.id }),
   },
   {
@@ -301,6 +329,33 @@ export async function handleApiRequest(request: Request): Promise<Response> {
 
   const { route, params } = matched;
 
+  if (pathname.endsWith('/config-screenshots') && request.method === 'POST') {
+    if (!scopeAllows(auth.identity.scope, 'write')) {
+      return json({ error: 'forbidden', message: '当前令牌缺少写权限' }, 400);
+    }
+    const form = await request.formData().catch(() => null);
+    const file = form?.get('file');
+    const recordId = String(form?.get('recordId') ?? '');
+    if (!(file instanceof File)) {
+      return json({ error: 'invalid_file', message: '要带一个 file 字段（png/jpg/webp）' }, 400);
+    }
+    try {
+      const got = await uploadConfigScreenshot(db, auth.identity.member, {
+        requirementId: params.id!,
+        recordId,
+        fileName: file.name,
+        mimeType: file.type,
+        bytes: new Uint8Array(await file.arrayBuffer()),
+      });
+      return json(got);
+    } catch (error) {
+      if (error instanceof AppError) {
+        return json({ error: error.code, message: error.message }, STATUS_BY_CODE[error.code] ?? 400);
+      }
+      throw error;
+    }
+  }
+
   // 上传口（2026-11-11）：multipart 单独处理——它没有 JSON body，也不能过工具的 zod 层。
   if (pathname.endsWith('/artifacts/upload') && request.method === 'POST') {
     const form = await request.formData().catch(() => null);
@@ -323,6 +378,19 @@ export async function handleApiRequest(request: Request): Promise<Response> {
 
   const body = await readJsonBody(request);
   const args = route.args?.({ params, query: url.searchParams, body }) ?? {};
+  if (route.service) {
+    if (!scopeAllows(auth.identity.scope, route.method === 'GET' ? 'read' : 'write')) {
+      return json({ error: 'forbidden', message: '当前令牌缺少写权限' }, 400);
+    }
+    try {
+      return json(await route.service(db, auth.identity.member, args));
+    } catch (error) {
+      if (error instanceof AppError) {
+        return json({ error: error.code, message: error.message }, STATUS_BY_CODE[error.code] ?? 400);
+      }
+      throw error;
+    }
+  }
   // 动作别名：/actions/* 那条路由把工具名藏在参数里。
   const toolName = route.tool ?? (typeof args.action === 'string' ? ACTIONS[args.action] : undefined);
   if (toolName === undefined) return json({ error: `不认识的动作：${String(args.action)}` }, 404);

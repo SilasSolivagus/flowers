@@ -12,7 +12,8 @@ import { DESCRIPTIVE_FIELDS } from '../src/core/requirements/fields.js';
 import { evaluateLock, missingRequired } from '../src/core/requirements/brief.js';
 import { packFor, STAGES, type Stage } from '../src/core/uemaster/packs.js';
 import { nextArtifactVersion } from '../src/core/uemaster/versions.js';
-import { SERVICES } from './services.js';
+import type { ConfigSheetItem } from '../src/core/sheet/config-sheet.js';
+import { SERVICES, configCheckLabel } from './services.js';
 import { scopeAllows, scopeLabel, type Identity, type Scope } from './tokens.js';
 
 /**
@@ -131,11 +132,15 @@ export const listInput = z.object({
     .min(1, 'limit 至少是 1').max(500, 'limit 最多 500').optional(),
 });
 
-/** `requirement_submit_review`：PRD 链接是这条迁移的通行证。 */
+/** `requirement_submit_review`：PRD 链接与业务配置标注是这条迁移的通行证。 */
 export const submitReviewInput = z.object({
   requirementId: requirementIdSchema,
   prdUrl: z.string({ required_error: '提交评审必须填正式 PRD 链接', invalid_type_error: BAD_URL })
     .trim().min(1, '提交评审必须填正式 PRD 链接'),
+  configCheck: z.enum(['none', 'pending'], {
+    required_error: '提交评审必须标注业务配置：none（无配置）或 pending（待自检）',
+    invalid_type_error: '业务配置只能是 none（无配置）或 pending（待自检）',
+  }),
 });
 
 /** `requirement_update`：只开「描述类」字段（标题 / 六问 / 平台 / 优先级 / 备注）。 */
@@ -307,6 +312,7 @@ export const LEGAL_FROM: Record<DetailAction, readonly State[]> = {
   // 回滚（2026-11-10）：只有已上线的能撤回。
   rollback: ['live'],
   reopen: ['dev'],
+  unschedule: ['ready', 'dev', 'test'],
   launch: ['dev', 'test'],
   expedite: ['inbox', 'design', 'queue'],
   startDev: ['ready'],
@@ -576,6 +582,9 @@ async function showTool(identity: Identity, raw: unknown): Promise<string[]> {
     id: detail.id,
     number: detail.number,
     title: detail.title,
+    configCheck: detail.info.configCheck,
+    configSummary: `业务配置：${detail.info.configCheckLabel}`,
+    configSheetUrl: detail.info.configSheetUrl,
     state: detail.state,
     stateLabel: detail.stateLabel,
     stateDays: detail.days,
@@ -611,6 +620,38 @@ async function showTool(identity: Identity, raw: unknown): Promise<string[]> {
   }, null, 2)];
 }
 
+const configModeInput = showInput.extend({ mode: z.enum(['none', 'pending']) });
+const configItemsInput = showInput.extend({ refresh: z.boolean().optional() });
+const configVerifyInput = showInput.extend({ recordIds: z.array(z.string().trim().min(1)).min(1) });
+const configUploadScreenshotInput = showInput.extend({
+  recordId: z.string({ required_error: '请提供配置项记录编号 recordId' }).trim().min(1, '请提供配置项记录编号 recordId'),
+  fileName: z.string({ required_error: '请提供截图文件名' }).trim().min(1, '请提供截图文件名'),
+  contentBase64: z.string({ required_error: '请提供截图的 base64 内容' }).trim().min(1, '请提供截图的 base64 内容'),
+});
+const confirmationInstruction = '必须将上述待自检项逐条展示给用户本人勾选确认，仅在用户明确勾选后，再将用户勾选的 recordIds 传入 requirement_config_verify；严禁 Agent 代用户自行勾选通过。';
+
+function decodeBase64Image(raw: string): { bytes: Uint8Array; mimeType?: string } {
+  const match = /^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/s.exec(raw.trim());
+  const mimeType = match?.[1];
+  const payload = (match?.[2] ?? raw).replace(/\s+/g, '');
+  if (!payload || payload.length % 4 === 1 || !/^[A-Za-z0-9+/]+={0,2}$/.test(payload)) {
+    throw new AppError('invalid_file', '截图 base64 内容格式不合法');
+  }
+  return { bytes: new Uint8Array(Buffer.from(payload, 'base64')), mimeType };
+}
+
+function configItemText(item: ConfigSheetItem): string {
+  const shots = item.screenshots?.length ?? 0;
+  return [
+    `- [${item.passed ? 'x' : ' '}] ${item.item || '未填写配置项'}（recordId：${item.recordId}）`,
+    `  适用端：${item.platforms.join('、') || '未填写'}`,
+    `  配置位置：${item.location || '未填写'}`,
+    `  具体配置内容：${item.content || '未填写'}`,
+    `  当前状态：${item.status || '未填写'}`,
+    `  自检截图：${shots > 0 ? `已传 ${shots} 张` : '未上传'}`,
+  ].join('\n');
+}
+
 /** 建需求：`createRequirement` 自己会校验字段，这里不再判第二遍。 */
 async function createTool(identity: Identity, raw: unknown): Promise<string[]> {
   const input = parseInput(createInput, raw);
@@ -626,8 +667,8 @@ async function attachTool(identity: Identity, raw: unknown): Promise<string[]> {
 }
 
 async function submitReviewTool(identity: Identity, raw: unknown): Promise<string[]> {
-  const { requirementId, prdUrl } = parseInput(submitReviewInput, raw);
-  const got = await SERVICES.submitReview(db, identity.member, { requirementId, prdUrl });
+  const { requirementId, prdUrl, configCheck } = parseInput(submitReviewInput, raw);
+  const got = await SERVICES.submitReview(db, identity.member, { requirementId, prdUrl, configCheck });
   return [JSON.stringify(got, null, 2)];
 }
 
@@ -666,6 +707,12 @@ async function calibrateTool(identity: Identity, raw: unknown): Promise<string[]
 async function reopenTool(identity: Identity, raw: unknown): Promise<string[]> {
   const { requirementId, reason } = parseInput(terminalReasonInput, raw);
   const got = await SERVICES.reopenRequirement(db, identity.member, { requirementId, reason });
+  return [JSON.stringify(got, null, 2)];
+}
+
+async function unscheduleTool(identity: Identity, raw: unknown): Promise<string[]> {
+  const { requirementId, reason } = parseInput(terminalReasonInput, raw);
+  const got = await SERVICES.unscheduleRequirement(db, identity.member, { requirementId, reason });
   return [JSON.stringify(got, null, 2)];
 }
 
@@ -826,6 +873,74 @@ export const TOOLS: readonly ToolDef[] = [
     call: showTool,
   }),
   tool({
+    name: 'requirement_config_mode',
+    title: '设置业务配置模式',
+    scope: 'write',
+    action: null,
+    inputSchema: configModeInput,
+    purpose: '将需求标为无配置或待预发自检。',
+    async call(identity, raw) {
+      const result = await SERVICES.setConfigMode(db, identity.member, parseInput(configModeInput, raw));
+      return [`业务配置：${configCheckLabel(result.configCheck)}`];
+    },
+  }),
+  tool({
+    name: 'requirement_config_items',
+    title: '读取业务配置逐项清单',
+    scope: 'read',
+    action: null,
+    inputSchema: configItemsInput,
+    purpose: '列出需求在企微总表中的配置项。' + confirmationInstruction,
+    async call(identity, raw) {
+      const result = await SERVICES.getConfigChecklist(db, identity.member, parseInput(configItemsInput, raw));
+      return [[
+        `PAN-${result.number}「${result.title}」 · [配置总表](${result.sheetUrl})`,
+        result.items.map(configItemText).join('\n\n') || '总表中尚未登记本需求的配置项。',
+        confirmationInstruction,
+      ].join('\n\n')];
+    },
+  }),
+  tool({
+    name: 'requirement_config_verify',
+    title: '同步用户勾选的配置项',
+    scope: 'write',
+    action: null,
+    inputSchema: configVerifyInput,
+    purpose: '仅提交用户本人已明确勾选的 recordIds，同步企微总表并返回剩余项。',
+    async call(identity, raw) {
+      const result = await SERVICES.verifyConfigItems(db, identity.member, parseInput(configVerifyInput, raw));
+      const lines = [
+        `本次已同步企微总表 ${result.updatedCount} 条，操作人：${identity.member}。`,
+        `业务配置：${configCheckLabel(result.configCheck)}`,
+      ];
+      if (result.remainingItems.length) lines.push('剩余未确认项', ...result.remainingItems.map(configItemText));
+      return [lines.join('\n\n')];
+    },
+  }),
+  tool({
+    name: 'requirement_config_upload_screenshot',
+    title: '上传配置自检截图',
+    scope: 'write',
+    action: null,
+    inputSchema: configUploadScreenshotInput,
+    purpose: '将预发自检截图上传到企微配置总表并追加写入对应 recordId 的「自检截图」列（支持 png/jpg/webp，单张不超过 2MB，每行最多 9 张）。'
+      + '大文件也可用 REST 接口 POST /api/v1/requirements/:id/config-screenshots（multipart/form-data）。',
+    async call(identity, raw) {
+      const input = parseInput(configUploadScreenshotInput, raw);
+      const { bytes, mimeType } = decodeBase64Image(input.contentBase64);
+      const result = await SERVICES.uploadConfigScreenshot(db, identity.member, {
+        requirementId: input.requirementId,
+        recordId: input.recordId,
+        fileName: input.fileName,
+        bytes,
+        mimeType,
+      });
+      return [
+        `已上传自检截图「${result.image.title}」并回写企微总表（recordId：${result.recordId}，当前共 ${result.screenshotCount} 张）。`,
+      ];
+    },
+  }),
+  tool({
     name: 'requirement_prd',
     title: '读 PRD 正文（快照）',
     scope: 'read',
@@ -959,8 +1074,9 @@ export const TOOLS: readonly ToolDef[] = [
     scope: 'write',
     action: 'submitReview',
     inputSchema: submitReviewInput,
-    purpose: '把需求推进到「待评审」并派单给对应评审线（按类型）。必须给正式 PRD 链接：'
-      + '没有链接进不了评审。从「收集」直接提交等于跳过评估（skip_reason 会记下来）。',
+    purpose: '把需求推进到「待评审」并派单给对应评审线（按类型）。必须给正式 PRD 链接与 configCheck（none 无配置 / pending 待自检）：'
+      + '调用前请先对照 PRD 判断是否涉及后台、商品、参数、文案或活动等业务配置，向用户确认后显式标注；'
+      + '从「收集」直接提交等于跳过评估（skip_reason 会记下来）。',
     call: submitReviewTool,
   }),
   tool({
@@ -1036,6 +1152,16 @@ export const TOOLS: readonly ToolDef[] = [
       + '与 requirement_bounce 不同：那是「测试没过」，这是「还没真正开始」。'
       + '版本与承诺日保留，改日期用 requirement_reschedule。',
     call: reopenTool,
+  }),
+  tool({
+    name: 'requirement_unschedule',
+    title: '移出版本（待开发 / 开发中 / 测试中 → 待排期）',
+    scope: 'write',
+    action: 'unschedule',
+    inputSchema: terminalReasonInput,
+    purpose: '将需求从当前版本解绑并退回「待排期」，清空版本与排期日（避免被旧版本时钟自动推进），'
+      + '保留正式 PRD 与评审记录，原因必填。后续确定目标版本后再调 requirement_schedule 重排。',
+    call: unscheduleTool,
   }),
   tool({
     name: 'requirement_launch',

@@ -13,7 +13,9 @@ import { healStaleJobs } from '../uemaster/liveness.js';
 import type { AttemptPhase } from '../uemaster/trace.js';
 import { STATE_LABEL, type State } from '../state-machine.js';
 import { fingerprintOfRow, freshnessOf, type Freshness } from '../requirements/fingerprint.js';
+import { configFieldLabel } from '../requirements/fields.js';
 import { normalizePlatforms, platformsLabel } from '../requirements/platforms.js';
+import { configSheetUrl, type ConfigCheck } from '../requirements/config-check.js';
 import { normalizePriority, priorityLabel } from '../requirements/priority.js';
 import { typeLabel, typeSuffix } from '../requirements/type.js';
 import { sourceLabel } from '../requirements/source.js';
@@ -48,6 +50,8 @@ export type DetailAction =
   | 'rollback'
   /** 退回待开发（2026-11-11）：dev → ready。 */
   | 'reopen'
+  /** 移出版本（2026-12-11）：ready / dev / test → queue。 */
+  | 'unschedule'
   /** 手动确认上线（2026-12-10）：dev / test → live。 */
   | 'launch'
   /** 免迭代直通（2026-12-10）：inbox / design / queue → ready。 */
@@ -77,6 +81,7 @@ export const ACTION_ABILITY: Record<DetailAction, Ability> = {
   // 回滚与搁置同一条能力：能决定「这条不做了」的人，也能决定「这条退回去重排」。
   rollback: 'edit',
   reopen: 'edit',
+  unschedule: 'edit',
   launch: 'edit',
   // 免迭代直通在 inbox / design 需条线负责人或超管（reassignOwner），在 queue 允许负责人本人（edit）。
   // 静态表给 edit 作为下界，inbox / design 的升档收口在 visibleActions 中执行。
@@ -310,6 +315,9 @@ export type Detail = {
     priority: string | null;
     /** 上面那个键的中文（`P0` / `绿色通道`），null 时是「未定」。 */
     priorityLabel: string;
+    configCheck: ConfigCheck | null;
+    configCheckLabel: string;
+    configSheetUrl: string;
     /**
      * 来源（Ruling 3）：六类之一，null = 未标注。
      *
@@ -430,13 +438,13 @@ export function actionsFor(state: State): DetailAction[] {
     case 'queue':
       return ['schedule', 'expedite', 'shelve'];
     case 'ready':
-      return ['startDev', 'shelve'];
+      return ['startDev', 'unschedule', 'shelve'];
     case 'dev':
       // 退回待开发（2026-11-11）：接错了 / 方案变了，退回去重新排期。
       // 确认上线（2026-12-10）：提前发版或不跟迭代时由负责人手动收口。
-      return ['launch', 'reopen', 'shelve'];
+      return ['launch', 'reopen', 'unschedule', 'shelve'];
     case 'test':
-      return ['launch', 'bounce', 'shelve'];
+      return ['launch', 'bounce', 'unschedule', 'shelve'];
     case 'live':
       // 走查在 P4 范围外（plan「不在 P4 范围」），所以这里没有走查；
       // 参考段的「走查材料」留着槽位，等 P2 的 uemaster_artifacts 接上。
@@ -499,6 +507,10 @@ function text(payload: Payload, key: string): string | null {
  */
 function describe(type: string, payload: Payload): { label: string; note: string | null } {
   switch (type) {
+    case 'requirement.config_check_updated':
+      return { label: '业务配置', note: configFieldLabel(text(payload, 'to')) };
+    case 'requirement.config_screenshot_uploaded':
+      return { label: '自检截图', note: text(payload, 'fileName') };
     case 'requirement.created':
       return { label: '提出需求', note: text(payload, 'title') };
     case 'requirement.evaluated':
@@ -775,6 +787,7 @@ type Row = {
   platforms: string[] | null;
   /** `text` 可空（P4-09）：`p0|p1|p2|p3|green`；null = 未定。 */
   priority: string | null;
+  config_check: ConfigCheck | null;
   /** `text` 可空（Ruling 3）：六类来源之一；null = 未标注。 */
   source: string | null;
   /** 「其他」那句自述；null = 没写。 */
@@ -818,7 +831,7 @@ export async function getRequirementDetail(
            r.legacy_ref, r.skip_reason,
            r.state_entered_at, r.commit_test_at, r.commit_due_at, r.created_at,
            r.context, r.problem, r.outcome, r.surfaces, r.edge_cases, r.out_of_scope,
-           r.platforms, r.priority, r.source, r.source_note,
+           r.platforms, r.priority, r.config_check, r.source, r.source_note,
            r.owner_member_id, m.name as owner, m.line as owner_line,
            rel.id as release_id, rel.name as release_name,
            rel.window_start, rel.release_date
@@ -998,6 +1011,9 @@ export async function getRequirementDetail(
       legacyRef: row.legacy_ref,
       platforms: normalizePlatforms(row.platforms),
       platformsLabel: platformsLabel(normalizePlatforms(row.platforms)),
+      configCheck: row.config_check,
+      configCheckLabel: configFieldLabel(row.config_check),
+      configSheetUrl: configSheetUrl(),
       priority: normalizePriority(row.priority),
       priorityLabel: priorityLabel(normalizePriority(row.priority)),
       // Ruling 3：来源（六类之一，null = 未标注）。

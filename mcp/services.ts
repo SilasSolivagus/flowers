@@ -1,3 +1,6 @@
+import {
+  configCheckLabel, getConfigChecklist, setConfigMode, uploadConfigScreenshot, verifyConfigItems,
+} from '../src/core/requirements/config-check.js';
 import { evaluate } from '../src/core/requirements/evaluate.js';
 import { createRequirement } from '../src/core/requirements/create.js';
 import { submitReview } from '../src/core/requirements/submit-review.js';
@@ -5,6 +8,7 @@ import { reviewPass, reviewReject } from '../src/core/requirements/review.js';
 import { schedule } from '../src/core/requirements/schedule.js';
 import { reschedule } from '../src/core/requirements/reschedule.js';
 import { reopenRequirement } from '../src/core/requirements/reopen.js';
+import { unscheduleRequirement } from '../src/core/requirements/unschedule.js';
 import { launchRequirement } from '../src/core/requirements/launch.js';
 import { expediteRequirement } from '../src/core/requirements/expedite.js';
 import { startDevRequirement } from '../src/core/requirements/start-dev.js';
@@ -27,6 +31,7 @@ import { getBoard } from '../src/core/read/board.js';
 import { listMembers } from '../src/core/read/member.js';
 import { listReleases } from '../src/core/read/version.js';
 
+export { configCheckLabel };
 /**
  * 工具**只通过这张表**碰领域服务。别处不许直接 import `src/core/requirements/*`。
  *
@@ -45,6 +50,10 @@ import { listReleases } from '../src/core/read/version.js';
  * 业务规则在服务里，异常原样抛给 `runTool` 翻译。
  */
 export type Services = {
+  uploadConfigScreenshot: typeof uploadConfigScreenshot;
+  verifyConfigItems: typeof verifyConfigItems;
+  getConfigChecklist: typeof getConfigChecklist;
+  setConfigMode: typeof setConfigMode;
   createRequirement: typeof createRequirement;
   submitReview: typeof submitReview;
   reviewPass: typeof reviewPass;
@@ -52,6 +61,7 @@ export type Services = {
   schedule: typeof schedule;
   reschedule: typeof reschedule;
   reopenRequirement: typeof reopenRequirement;
+  unscheduleRequirement: typeof unscheduleRequirement;
   launchRequirement: typeof launchRequirement;
   expediteRequirement: typeof expediteRequirement;
   startDevRequirement: typeof startDevRequirement;
@@ -77,6 +87,10 @@ export type Services = {
 };
 
 export const SERVICES: Services = {
+  uploadConfigScreenshot,
+  verifyConfigItems,
+  getConfigChecklist,
+  setConfigMode,
   createRequirement,
   submitReview,
   reviewPass,
@@ -84,6 +98,7 @@ export const SERVICES: Services = {
   schedule,
   reschedule,
   reopenRequirement,
+  unscheduleRequirement,
   launchRequirement,
   expediteRequirement,
   startDevRequirement,

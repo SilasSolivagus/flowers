@@ -14,6 +14,7 @@ import { reviewPass, reviewReject } from '../src/core/requirements/review';
 import { schedule } from '../src/core/requirements/schedule';
 import { reschedule } from '../src/core/requirements/reschedule';
 import { reopenRequirement } from '../src/core/requirements/reopen';
+import { unscheduleRequirement } from '../src/core/requirements/unschedule';
 import { launchRequirement } from '../src/core/requirements/launch';
 import { expediteRequirement } from '../src/core/requirements/expedite';
 import { startDevRequirement } from '../src/core/requirements/start-dev';
@@ -33,6 +34,9 @@ import {
 import { probeProvider, resolveProviderConfig } from '../src/core/uemaster/provider';
 import { splitDescription, SPLIT_KEYS } from '../src/core/uemaster/intake';
 import { DESCRIPTIVE_FIELDS } from '../src/core/requirements/fields';
+import {
+  setConfigMode, getConfigChecklist, uploadConfigScreenshot, verifyConfigItems,
+} from '../src/core/requirements/config-check';
 import { createRequirement } from '../src/core/requirements/create';
 import { reassignOwner } from '../src/core/requirements/assign';
 import { claimRequirement } from '../src/core/requirements/claim';
@@ -238,7 +242,11 @@ export async function approveAction(formData: FormData): Promise<ActionResult> {
 export async function submitReviewAction(formData: FormData): Promise<ActionResult> {
   const requirementId = field(formData, 'id');
   const prdUrl = field(formData, 'prdUrl');
-  return run((actor) => submitReview(db, actor, { requirementId, prdUrl }));
+  const configCheck = field(formData, 'configCheck').trim();
+  if (configCheck !== 'none' && configCheck !== 'pending') {
+    return { ok: false, message: '请选择业务配置：无配置或待自检' };
+  }
+  return run((actor) => submitReview(db, actor, { requirementId, prdUrl, configCheck }));
 }
 
 /** 评审判定：通过，review → queue。签字人必须是派单上的评审人（由服务自己拦）。 */
@@ -298,6 +306,13 @@ export async function reopenAction(formData: FormData): Promise<ActionResult> {
   return run((actor) => reopenRequirement(db, actor, { requirementId, reason }));
 }
 
+/** 移出版本（2026-12-11）：ready / dev / test → queue，原因必填。 */
+export async function unscheduleAction(formData: FormData): Promise<ActionResult> {
+  const requirementId = field(formData, 'id');
+  const reason = field(formData, 'reason');
+  return run((actor) => unscheduleRequirement(db, actor, { requirementId, reason }));
+}
+
 /** 确认上线（2026-12-10）：dev / test → live，说明可选。 */
 export async function launchAction(formData: FormData): Promise<ActionResult> {
   const requirementId = field(formData, 'id');
@@ -355,6 +370,7 @@ const ACTIONS: Record<DetailAction, (formData: FormData) => Promise<ActionResult
   restore: restoreAction,
   rollback: rollbackAction,
   reopen: reopenAction,
+  unschedule: unscheduleAction,
   launch: launchAction,
   expedite: expediteAction,
   startDev: startDevAction,
@@ -669,6 +685,7 @@ export async function createRequirementAction(formData: FormData): Promise<Entry
     // 优先级（P4-09）是单选：下拉里那个「未定」选项的值是空串，服务层把它当 null
     // （而不是一个认不出的键——见 create.ts 的枚举）。
     priority: field(formData, 'priority') === '' ? null : field(formData, 'priority'),
+    ...(formData.has('configCheck') ? { configCheck: formData.get('configCheck') || null } : {}),
     context: field(formData, 'context'),
     problem: field(formData, 'problem'),
     outcome: field(formData, 'outcome'),
@@ -695,6 +712,7 @@ export async function updateRequirementAction(formData: FormData): Promise<Entry
     platforms: formData.getAll('platforms').filter((v): v is string => typeof v === 'string'),
     // 优先级：`''` = 未定（清空）。与「不改」不同，后者是字段缺席。
     priority: field(formData, 'priority') === '' ? null : field(formData, 'priority'),
+    ...(formData.has('configCheck') ? { configCheck: formData.get('configCheck') || null } : {}),
     context: field(formData, 'context'),
     problem: field(formData, 'problem'),
     outcome: field(formData, 'outcome'),
@@ -1210,4 +1228,55 @@ export async function exportQueueAction(): Promise<ExportQueueResult> {
   const outcome = await exportQueue({ database: db });
   if (!outcome.ok) return { ok: false, code: outcome.code, message: outcome.message };
   return { ok: true, url: outcome.url, rows: outcome.rows, docid: outcome.docid };
+}
+
+export async function setConfigModeAction(requirementId: string, mode: 'none' | 'pending') {
+  return run(actor => setConfigMode(db, actor, { requirementId, mode }));
+}
+
+export async function loadConfigItemsAction(requirementId: string, refresh = false) {
+  const actor = await currentMember();
+  try {
+    const { items } = await getConfigChecklist(db, actor, { requirementId, refresh });
+    return { ok: true, items } as const;
+  } catch (error) {
+    if (error instanceof AppError) return { ok: false, message: error.message } as const;
+    throw error;
+  }
+}
+
+export async function verifyConfigItemsAction(requirementId: string, recordIds: string[]) {
+  const actor = await currentMember();
+  try {
+    const result = await verifyConfigItems(db, actor, { requirementId, recordIds });
+    revalidatePath('/');
+    return { ok: true, ...result } as const;
+  } catch (error) {
+    if (error instanceof AppError) return { ok: false, message: error.message } as const;
+    throw error;
+  }
+}
+
+export async function uploadConfigScreenshotAction(formData: FormData) {
+  const actor = await currentMember();
+  const requirementId = field(formData, 'requirementId');
+  const recordId = field(formData, 'recordId');
+  const file = formData.get('file');
+  if (!(file instanceof File)) {
+    return { ok: false, message: '请选择要上传的截图文件' } as const;
+  }
+  try {
+    const result = await uploadConfigScreenshot(db, actor, {
+      requirementId,
+      recordId,
+      fileName: file.name || 'screenshot.png',
+      mimeType: file.type,
+      bytes: new Uint8Array(await file.arrayBuffer()),
+    });
+    revalidatePath('/');
+    return { ok: true, ...result } as const;
+  } catch (error) {
+    if (error instanceof AppError) return { ok: false, message: error.message } as const;
+    throw error;
+  }
 }

@@ -42,6 +42,7 @@ const LABEL: Record<DetailAction, string> = {
   shelve: '搁置',
   rollback: '回滚',
   reopen: '退回待开发',
+  unschedule: '移出版本',
   launch: '确认上线',
   expedite: '免迭代直通',
   startDev: '开始开发',
@@ -52,7 +53,7 @@ type Field = {
   /** 表单字段名，同时也是领域服务入参的字段名。 */
   name: string;
   label: string;
-  kind: 'text' | 'date' | 'release';
+  kind: 'text' | 'date' | 'release' | 'configCheck';
 };
 
 /**
@@ -63,7 +64,10 @@ type Field = {
  */
 const FIELDS: Record<DetailAction, Field[]> = {
   approve: [],
-  submitReview: [{ name: 'prdUrl', label: 'PRD 链接', kind: 'text' }],
+  submitReview: [
+    { name: 'prdUrl', label: 'PRD 链接', kind: 'text' },
+    { name: 'configCheck', label: '业务配置', kind: 'configCheck' },
+  ],
   reviewPass: [],
   reviewReject: [{ name: 'reason', label: '原因', kind: 'text' }],
   schedule: [
@@ -80,6 +84,7 @@ const FIELDS: Record<DetailAction, Field[]> = {
   // 回滚的原因必填：三个月后翻事件流，「为什么撤回」只有这一句话能回答。
   rollback: [{ name: 'reason', label: '原因', kind: 'text' }],
   reopen: [{ name: 'reason', label: '原因', kind: 'text' }],
+  unschedule: [{ name: 'reason', label: '原因', kind: 'text' }],
   launch: [{ name: 'reason', label: '说明', kind: 'text' }],
   expedite: [
     { name: 'reason', label: '原因', kind: 'text' },
@@ -110,7 +115,7 @@ function readForm(form: HTMLFormElement | null): Record<string, string> {
 }
 
 export function ActionBar({
-  id, actions, releases, missing = [],
+  id, actions, releases, missing = [], configCheck = null,
 }: {
   id: string;
   actions: DetailAction[];
@@ -122,6 +127,7 @@ export function ActionBar({
    * 标着必填。owner 的原话：「不要直接写字，点按钮缺东西就弹编辑页并显示必填」。
    */
   missing?: readonly string[];
+  configCheck?: 'none' | 'pending' | 'passed' | null;
 }) {
   const [state, formAction, pending] = useActionState(submit, IDLE);
   const [open, setOpen] = useState<DetailAction | null>(null);
@@ -208,9 +214,12 @@ export function ActionBar({
               {sheetMessage !== null && <div className="dfail">{sheetMessage}</div>}
               {FIELDS[sheet].length > 0 && (
                 <div className="b">
-                  {FIELDS[sheet].map((f) => (
+                  {FIELDS[sheet].map((f) => {
+                    const initialConfig = configCheck === 'none' || configCheck === 'pending' ? configCheck : '';
+                    const radioValue = seed[f.name] ?? initialConfig;
+                    return (
                     <div className="fld" key={f.name}>
-                      <label htmlFor={`field-${f.name}`}>{f.label}</label>
+                      <label htmlFor={f.kind === 'configCheck' ? undefined : `field-${f.name}`}>{f.label}</label>
                       {f.kind === 'release' ? (
                         <select
                           id={`field-${f.name}`}
@@ -221,6 +230,20 @@ export function ActionBar({
                             <option key={r.id} value={r.id}>{r.name} · {r.window}</option>
                           ))}
                         </select>
+                      ) : f.kind === 'configCheck' ? (
+                        <div className="chips" role="radiogroup" aria-label={f.label}>
+                          {([['none', '无配置'], ['pending', '待自检']] as const).map(([val, text]) => (
+                            <label key={val} className="chipbox">
+                              <input
+                                type="radio"
+                                name={f.name}
+                                value={val}
+                                defaultChecked={radioValue === val}
+                              />
+                              {text}
+                            </label>
+                          ))}
+                        </div>
                       ) : (
                         <input
                           id={`field-${f.name}`}
@@ -230,7 +253,8 @@ export function ActionBar({
                         />
                       )}
                     </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
               <div className="f">

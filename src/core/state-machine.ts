@@ -41,6 +41,8 @@ export type Trigger =
   | 'rollback'
   /** 退回待开发（2026-11-11）：开发中 → 待开发。接错了/方案变了，退回去重新排。 */
   | 'reopen'
+  /** 移出版本（2026-12-11）：待开发 / 开发中 / 测试中 → 待排期。解绑旧版本，保留 PRD 与评审记录。 */
+  | 'unschedule'
   /** 手动确认上线（2026-12-10）：开发中 / 测试中 → 已上线。提前发版或不跟迭代时由人收口。 */
   | 'launch'
   /** 免迭代直通（2026-12-10）：收集 / 待设计 / 待排期 → 待开发。非迭代/临时插单通道。 */
@@ -146,6 +148,10 @@ export const TRANSITIONS: readonly Transition[] = [
   // 退回待开发（2026-11-11）：开发中发现自己接错了/方案变了，退回去重新排期。
   // 与 bounce（测试→开发）方向相同、语义不同：那是「测试没过」，这是「开发还没真正开始」。
   { from: 'dev',    to: 'ready',   trigger: 'reopen' },
+  // 移出版本（2026-12-11）：需求延期但新版本未建，或需解绑当前版本重排，清空版本与排期日退回待排期。
+  { from: 'ready',  to: 'queue',   trigger: 'unschedule' },
+  { from: 'dev',    to: 'queue',   trigger: 'unschedule' },
+  { from: 'test',   to: 'queue',   trigger: 'unschedule' },
   { from: 'shelved', to: 'inbox',  trigger: 'restore' },
   // 回滚（2026-11-10）：唯一一条倒着走的边。落到 queue 而不是 dev 的理由写在
   // requirements/rollback.ts 的文件头——dev 的时钟会立刻把它推回测试与已上线。
