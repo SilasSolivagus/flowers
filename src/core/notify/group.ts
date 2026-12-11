@@ -175,8 +175,12 @@ export type GroupEventItem = {
   payload: Record<string, unknown>;
   /** 提出人：给「新建入池」与「已上线请验收」用。 */
   requester: string | null;
-  /** 负责人：新建入池时若已指定负责人则一并展示。 */
+  /** 提出人企微 userid（若提出人在册）：已上线催验收时内联 @。 */
+  requesterWecomUserId?: string | null;
+  /** 负责人：新建入池/进入测试中展示。 */
   ownerName?: string | null;
+  /** 负责人企微 userid：关键节点内联 @。 */
+  ownerWecomUserId?: string | null;
   at: string;
 };
 
@@ -275,11 +279,16 @@ export function renderEventMessage(item: GroupEventItem, baseUrl: string): strin
   // 认领没有状态变化（inbox → inbox），它变的是负责人：抬头那句已经说了谁认领，
   // 这里再补一行「负责人」——与 Flower 的 `changes` 一样，只写变了的那一格。
   if (type === 'requirement.created') {
+    lines.push('> 状态　<font color="info">收集</font>');
     const ownerName = typeof item.ownerName === 'string' && item.ownerName.trim() !== ''
       ? item.ownerName.trim()
       : null;
+    const ownerUid = typeof item.ownerWecomUserId === 'string' && item.ownerWecomUserId.trim() !== ''
+      ? item.ownerWecomUserId.trim()
+      : null;
     if (ownerName !== null) {
-      lines.push(`> 负责人　<font color="info">${ownerName}</font>`);
+      const mention = ownerUid ? ` <@${ownerUid}>` : '';
+      lines.push(`> 负责人　<font color="info">${ownerName}</font>${mention}`);
     }
     if (item.requester !== null && item.requester.trim() !== '') {
       lines.push(`> 提出人　${item.requester.trim()}`);
@@ -317,8 +326,12 @@ export function renderEventMessage(item: GroupEventItem, baseUrl: string): strin
     const ownerName = typeof item.ownerName === 'string' && item.ownerName.trim() !== ''
       ? item.ownerName.trim()
       : null;
+    const ownerUid = typeof item.ownerWecomUserId === 'string' && item.ownerWecomUserId.trim() !== ''
+      ? item.ownerWecomUserId.trim()
+      : null;
     if (ownerName !== null) {
-      lines.push(`> 负责人　<font color="info">${ownerName}</font>`);
+      const mention = ownerUid ? ` <@${ownerUid}>` : '';
+      lines.push(`> 负责人　<font color="info">${ownerName}</font>${mention}`);
     }
     lines.push(`> 请确认是否涉及后台配置；涉及请登记 [业务配置自检总表](${configSheetUrl()}) 并完成预发自检，无配置请在需求卡标为「无配置」`);
   }
@@ -331,7 +344,11 @@ export function renderEventMessage(item: GroupEventItem, baseUrl: string): strin
   // 已上线那条要催验收：与「状态」同一段，不提人名的播报没人会去验收。
   if ((type === 'requirement.auto_live' || type === 'requirement.launched')
     && item.requester !== null && item.requester !== '') {
-    lines.push(`> 请提出人 ${item.requester} 验收`);
+    const reqUid = typeof item.requesterWecomUserId === 'string' && item.requesterWecomUserId.trim() !== ''
+      ? item.requesterWecomUserId.trim()
+      : null;
+    const mention = reqUid ? ` <@${reqUid}>` : '';
+    lines.push(`> 请提出人 ${item.requester}${mention} 验收`);
   }
 
   const actor = item.actor === 'system' ? '系统' : item.actor;
@@ -524,13 +541,18 @@ export async function pendingGroupEvents(
 ): Promise<GroupEventItem[]> {
   const found = await db.execute<{
     seq: number; type: string; actor: string; requirement_id: string;
-    number: number; title: string; requester: string; owner_name: string | null; payload: string; at: string;
+    number: number; title: string; requester: string; owner_name: string | null;
+    owner_wecom_userid: string | null; requester_wecom_userid: string | null;
+    payload: string; at: string;
   }>(sql`
     select e.seq, e.type, e.actor, e.requirement_id, r.number, r.title, r.requester,
-           m.name as owner_name, e.payload::text as payload, e.at::text as at
+           m.name as owner_name, m.wecom_userid as owner_wecom_userid,
+           rm.wecom_userid as requester_wecom_userid,
+           e.payload::text as payload, e.at::text as at
       from events e
       join requirements r on r.id = e.requirement_id
       left join members m on m.id = r.owner_member_id
+      left join members rm on rm.name = r.requester and rm.deactivated_at is null
      where e.seq > ${sinceSeq}
        -- 只播**新鲜**事件（2026-11-12）：给播报名单补一个新类型时，历史上同类型的
        -- 事件会一起被扫出来——上一次就是这么把 11-11 的恢复事件补发到群里的。
@@ -557,7 +579,9 @@ export async function pendingGroupEvents(
     title: row.title,
     payload: JSON.parse(row.payload) as Record<string, unknown>,
     requester: row.requester,
+    requesterWecomUserId: row.requester_wecom_userid ?? null,
     ownerName: row.owner_name ?? null,
+    ownerWecomUserId: row.owner_wecom_userid ?? null,
     at: row.at,
   }));
 }

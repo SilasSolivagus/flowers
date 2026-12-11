@@ -98,17 +98,18 @@ describe('状态变动：一条事件一条消息，版式与 Flower 一致', ()
     expect(tone('requirement.restored')).toBe('comment');
   });
 
-  it('新建入池：展示负责人与提出人，不画空状态流转', () => {
+  it('新建入池：展示状态收集、负责人（含内联@）与提出人', () => {
     const withOwner = renderEventMessage(item({
       type: 'requirement.created',
       payload: { number: 860, title: '直链超高突发流量自动风控封禁', source: '领导需求' },
       requester: '饶阳明',
       ownerName: '李嘉',
+      ownerWecomUserId: 'uid_lijia',
     }), BASE)!;
     expect(withOwner).toContain('<font color="info">新需求入池</font><font color="comment"> · 123云盘</font>');
-    expect(withOwner).toContain('> 负责人　<font color="info">李嘉</font>');
+    expect(withOwner).toContain('> 状态　<font color="info">收集</font>');
+    expect(withOwner).toContain('> 负责人　<font color="info">李嘉</font> <@uid_lijia>');
     expect(withOwner).toContain('> 提出人　饶阳明');
-    expect(withOwner).not.toContain('> 状态');
 
     const unassigned = renderEventMessage(item({
       type: 'requirement.created',
@@ -116,6 +117,7 @@ describe('状态变动：一条事件一条消息，版式与 Flower 一致', ()
       requester: '王妍',
       ownerName: null,
     }), BASE)!;
+    expect(unassigned).toContain('> 状态　<font color="info">收集</font>');
     expect(unassigned).not.toContain('> 负责人');
     expect(unassigned).toContain('> 提出人　王妍');
   });
@@ -144,10 +146,11 @@ describe('状态变动：一条事件一条消息，版式与 Flower 一致', ()
       type: 'requirement.auto_test',
       actor: 'system',
       ownerName: '吕正豪',
+      ownerWecomUserId: 'uid_lzh',
       payload: { from: 'dev', to: 'test' },
     }), BASE)!;
     expect(autoTest).toContain('<font color="info">进入测试中</font>');
-    expect(autoTest).toContain('> 负责人　<font color="info">吕正豪</font>');
+    expect(autoTest).toContain('> 负责人　<font color="info">吕正豪</font> <@uid_lzh>');
     expect(autoTest).toContain('[业务配置自检总表](');
     expect(autoTest).toContain('标为「无配置」');
 

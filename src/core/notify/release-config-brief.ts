@@ -9,6 +9,7 @@ export type ReleaseConfigItem = {
   number: number;
   title: string;
   owner: string | null;
+  ownerWecomUserId?: string | null;
   configCheck: 'pending' | 'passed' | 'none' | 'unmarked';
 };
 
@@ -36,28 +37,30 @@ export function renderReleaseConfigBrief(
     if (group.passed.length > 0) {
       const noneSuffix = none.length > 0 ? `，另 ${none.length} 项已标无配置` : '';
       return [
-        `**${group.releaseName} 发版前业务配置自检已全部通过**`,
+        `<font color="info">业务配置已就绪</font><font color="comment"> · 123云盘</font>`,
+        `**[${group.releaseName} 发版前业务配置自检已全部通过](${sheetUrl})**`,
         `> 共 ${group.passed.length} 项涉及业务配置的需求已完成预发核对${noneSuffix}，可正常发版`,
-        `[查看业务配置自检总表](${sheetUrl})`,
+        `<font color="comment">产研交付同步 · ${group.releaseDate} 版本</font>`,
       ].join('\n');
     }
     return [
-      `**${group.releaseName} 发版前业务配置确认：本期无后台配置**`,
+      `<font color="info">业务配置已就绪</font><font color="comment"> · 123云盘</font>`,
+      `**[${group.releaseName} 发版前业务配置确认：本期无后台配置](${sheetUrl})**`,
       `> 共 ${none.length} 项需求均已标为「无配置」，可正常发版`,
-      `[查看业务配置自检总表](${sheetUrl})`,
+      `<font color="comment">产研交付同步 · ${group.releaseDate} 版本</font>`,
     ].join('\n');
   }
 
-  const pendingLines = group.pending.map(item => {
+  const fmtOwner = (item: ReleaseConfigItem) => {
     const who = item.owner?.trim() || '未指派';
-    return `> - PAN-${item.number} ${item.title}（${who} · 待预发自检）`;
-  });
-  const unmarkedLines = unmarked.map(item => {
-    const who = item.owner?.trim() || '未指派';
-    return `> - PAN-${item.number} ${item.title}（${who} · 未标是否涉及配置）`;
-  });
+    const uid = item.ownerWecomUserId?.trim();
+    return uid ? `${who} <@${uid}>` : who;
+  };
+  const pendingLines = group.pending.map(item => `> PAN-${item.number} ${item.title} · 待预发自检 · ${fmtOwner(item)}`);
+  const unmarkedLines = unmarked.map(item => `> PAN-${item.number} ${item.title} · 未标是否涉及配置 · ${fmtOwner(item)}`);
   const lines = [
-    `**${group.releaseName} 发版前尚有 ${todoCount} 项业务配置待确认/自检**`,
+    `<font color="warning">业务配置待确认/自检</font><font color="comment"> · 123云盘</font>`,
+    `**[${group.releaseName} 发版前尚有 ${todoCount} 项待处理 · 打开业务配置自检总表](${sheetUrl})**`,
     ...pendingLines,
     ...unmarkedLines,
   ];
@@ -67,7 +70,7 @@ export function renderReleaseConfigBrief(
   if (doneParts.length > 0) {
     lines.push(`> 已确认：${doneParts.join(' / ')}`);
   }
-  lines.push(`[查看业务配置自检总表](${sheetUrl})`);
+  lines.push(`<font color="comment">产研交付同步 · ${group.releaseDate} 版本</font>`);
   return lines.join('\n');
 }
 
@@ -87,6 +90,7 @@ export async function listReleaseConfigGroupsForDate(
     number: number;
     title: string;
     owner: string | null;
+    owner_wecom_userid: string | null;
     config_check: string | null;
   };
   const res = await db.execute<Row>(sql`
@@ -96,6 +100,7 @@ export async function listReleaseConfigGroupsForDate(
            r.number,
            r.title,
            m.name as owner,
+           m.wecom_userid as owner_wecom_userid,
            r.config_check
       from releases rel
       join requirements r on r.release_id = rel.id
@@ -128,6 +133,7 @@ export async function listReleaseConfigGroupsForDate(
       number: row.number,
       title: row.title,
       owner: row.owner,
+      ownerWecomUserId: row.owner_wecom_userid,
       configCheck: normalized,
     };
     if (normalized === 'pending') group.pending.push(item);

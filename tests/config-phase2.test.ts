@@ -212,41 +212,42 @@ describe('发版前 T-1 业务配置简报（Leader 群）', () => {
     }, url)).toBeNull();
   });
 
-  it('全部标为无配置时也明确播报并附配置总表链接', () => {
+  it('全部标为无配置时输出极简绿灯卡片并附配置总表链接（不@人）', () => {
     const md = renderReleaseConfigBrief({
       releaseId: 'rel-1', releaseName: 'v3.10', releaseDate: '2026-12-12', pending: [], passed: [],
       none: [{ number: 15, title: '弹窗优化', owner: '吕正豪', configCheck: 'none' }],
     }, url);
-    expect(md).toContain('**v3.10 发版前业务配置确认：本期无后台配置**');
+    expect(md).toContain('<font color="info">业务配置已就绪</font>');
+    expect(md).toContain(`**[v3.10 发版前业务配置确认：本期无后台配置](${url})**`);
     expect(md).toContain('共 1 项需求均已标为「无配置」，可正常发版');
-    expect(md).toContain(`[查看业务配置自检总表](${url})`);
+    expect(md).not.toContain('<@');
   });
 
-  it('全通过时输出绿灯 3 行极简汇总', () => {
+  it('全通过时输出极简绿灯卡片（不@人）', () => {
     const md = renderReleaseConfigBrief({
       releaseId: 'rel-1', releaseName: 'v3.10', releaseDate: '2026-12-12', pending: [],
       passed: [{ number: 12, title: '权益套餐', owner: '赵越', configCheck: 'passed' }],
       none: [{ number: 15, title: '弹窗优化', owner: '吕正豪', configCheck: 'none' }],
     }, url);
-    expect(md).toContain('**v3.10 发版前业务配置自检已全部通过**');
+    expect(md).toContain('<font color="info">业务配置已就绪</font>');
+    expect(md).toContain(`**[v3.10 发版前业务配置自检已全部通过](${url})**`);
     expect(md).toContain('共 1 项涉及业务配置的需求已完成预发核对，另 1 项已标无配置');
-    expect(md).toContain(`[查看业务配置自检总表](${url})`);
     expect(md).not.toContain('<@');
     expect(md).not.toContain('---');
   });
 
-  it('存在待自检或未标记项时逐条列出并标明已确认数', () => {
+  it('存在待自检或未标记项时输出橙字极简卡并内联 @ 负责人', () => {
     const md = renderReleaseConfigBrief({
       releaseId: 'rel-1', releaseName: 'v3.10', releaseDate: '2026-12-12',
-      pending: [{ number: 18, title: '积分商城', owner: '吕正豪', configCheck: 'pending' }],
-      unmarked: [{ number: 19, title: '分享直链', owner: '赵越', configCheck: 'unmarked' }],
+      pending: [{ number: 18, title: '积分商城', owner: '吕正豪', ownerWecomUserId: 'uid_lzh', configCheck: 'pending' }],
+      unmarked: [{ number: 19, title: '分享直链', owner: '赵越', ownerWecomUserId: 'uid_zy', configCheck: 'unmarked' }],
       passed: [{ number: 12, title: '权益套餐', owner: '赵越', configCheck: 'passed' }],
       none: [{ number: 15, title: '弹窗优化', owner: '吕正豪', configCheck: 'none' }],
     }, url);
-    expect(md).toContain('**v3.10 发版前尚有 2 项业务配置待确认/自检**');
-    expect(md).toContain('> - PAN-18 积分商城（吕正豪 · 待预发自检）');
-    expect(md).toContain('> - PAN-19 分享直链（赵越 · 未标是否涉及配置）');
+    expect(md).toContain('<font color="warning">业务配置待确认/自检</font>');
+    expect(md).toContain(`**[v3.10 发版前尚有 2 项待处理 · 打开业务配置自检总表](${url})**`);
+    expect(md).toContain('> PAN-18 积分商城 · 待预发自检 · 吕正豪 <@uid_lzh>');
+    expect(md).toContain('> PAN-19 分享直链 · 未标是否涉及配置 · 赵越 <@uid_zy>');
     expect(md).toContain('> 已确认：已通过 1 项 / 无配置 1 项');
-    expect(md).toContain(`[查看业务配置自检总表](${url})`);
   });
 });
