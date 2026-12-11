@@ -9,7 +9,7 @@ export type ReleaseConfigItem = {
   number: number;
   title: string;
   owner: string | null;
-  configCheck: 'pending' | 'passed';
+  configCheck: 'pending' | 'passed' | 'none' | 'unmarked';
 };
 
 export type ReleaseConfigGroup = {
@@ -18,33 +18,54 @@ export type ReleaseConfigGroup = {
   releaseDate: string;
   pending: ReleaseConfigItem[];
   passed: ReleaseConfigItem[];
+  none?: ReleaseConfigItem[];
+  unmarked?: ReleaseConfigItem[];
 };
 
 export function renderReleaseConfigBrief(
   group: ReleaseConfigGroup,
   sheetUrl: string = configSheetUrl(),
 ): string | null {
-  const total = group.pending.length + group.passed.length;
+  const none = group.none ?? [];
+  const unmarked = group.unmarked ?? [];
+  const total = group.pending.length + group.passed.length + none.length + unmarked.length;
   if (total === 0) return null;
 
-  if (group.pending.length === 0) {
+  const todoCount = group.pending.length + unmarked.length;
+  if (todoCount === 0) {
+    if (group.passed.length > 0) {
+      const noneSuffix = none.length > 0 ? `，另 ${none.length} 项已标无配置` : '';
+      return [
+        `**${group.releaseName} 发版前业务配置自检已全部通过**`,
+        `> 共 ${group.passed.length} 项涉及业务配置的需求已完成预发核对${noneSuffix}，可正常发版`,
+        `[查看业务配置自检总表](${sheetUrl})`,
+      ].join('\n');
+    }
     return [
-      `**${group.releaseName} 发版前业务配置自检已全部通过**`,
-      `> 共 ${group.passed.length} 项涉及业务配置的需求已完成预发核对，可正常发版`,
+      `**${group.releaseName} 发版前业务配置确认：本期无后台配置**`,
+      `> 共 ${none.length} 项需求均已标为「无配置」，可正常发版`,
       `[查看业务配置自检总表](${sheetUrl})`,
     ].join('\n');
   }
 
   const pendingLines = group.pending.map(item => {
     const who = item.owner?.trim() || '未指派';
-    return `> - PAN-${item.number} ${item.title}（${who}）`;
+    return `> - PAN-${item.number} ${item.title}（${who} · 待预发自检）`;
+  });
+  const unmarkedLines = unmarked.map(item => {
+    const who = item.owner?.trim() || '未指派';
+    return `> - PAN-${item.number} ${item.title}（${who} · 未标是否涉及配置）`;
   });
   const lines = [
-    `**${group.releaseName} 发版前尚有 ${group.pending.length} 项业务配置待预发自检**`,
+    `**${group.releaseName} 发版前尚有 ${todoCount} 项业务配置待确认/自检**`,
     ...pendingLines,
+    ...unmarkedLines,
   ];
-  if (group.passed.length > 0) {
-    lines.push(`> 已通过：${group.passed.length} 项`);
+  const doneParts: string[] = [];
+  if (group.passed.length > 0) doneParts.push(`已通过 ${group.passed.length} 项`);
+  if (none.length > 0) doneParts.push(`无配置 ${none.length} 项`);
+  if (doneParts.length > 0) {
+    lines.push(`> 已确认：${doneParts.join(' / ')}`);
   }
   lines.push(`[查看业务配置自检总表](${sheetUrl})`);
   return lines.join('\n');
@@ -66,7 +87,7 @@ export async function listReleaseConfigGroupsForDate(
     number: number;
     title: string;
     owner: string | null;
-    config_check: 'pending' | 'passed';
+    config_check: string | null;
   };
   const res = await db.execute<Row>(sql`
     select rel.id as release_id,
@@ -82,7 +103,6 @@ export async function listReleaseConfigGroupsForDate(
      where rel.deleted_at is null
        and r.deleted_at is null
        and r.state not in ('rejected', 'shelved')
-       and r.config_check in ('pending', 'passed')
        and to_char(rel.release_date at time zone 'Asia/Shanghai', 'YYYY-MM-DD') = ${targetDateKey}
      order by rel.release_date asc, rel.name asc, r.number asc`);
 
@@ -96,17 +116,24 @@ export async function listReleaseConfigGroupsForDate(
         releaseDate: row.release_date,
         pending: [],
         passed: [],
+        none: [],
+        unmarked: [],
       };
       byRelease.set(row.release_id, group);
     }
+    const rawCheck = row.config_check;
+    const normalized: ReleaseConfigItem['configCheck'] =
+      rawCheck === 'pending' || rawCheck === 'passed' || rawCheck === 'none' ? rawCheck : 'unmarked';
     const item: ReleaseConfigItem = {
       number: row.number,
       title: row.title,
       owner: row.owner,
-      configCheck: row.config_check,
+      configCheck: normalized,
     };
-    if (row.config_check === 'pending') group.pending.push(item);
-    else group.passed.push(item);
+    if (normalized === 'pending') group.pending.push(item);
+    else if (normalized === 'passed') group.passed.push(item);
+    else if (normalized === 'none') group.none!.push(item);
+    else group.unmarked!.push(item);
   }
   return [...byRelease.values()];
 }

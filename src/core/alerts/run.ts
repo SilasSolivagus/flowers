@@ -156,7 +156,7 @@ export async function buildSnapshot(deps: AlertDeps = {}): Promise<Snapshot> {
   const duplicateTitles = Number((await db.execute<{ n: number }>(sql`
     select count(*)::int as n from (
       select regexp_replace(lower(title), '[^一-龥a-z0-9]', '', 'g') key, count(*) c
-        from requirements where deleted_at is null
+        from requirements where deleted_at is null and state not in ('shelved', 'rejected', 'live')
        group by 1 having count(*) > 1
     ) d`)).rows[0]?.n ?? 0);
 
@@ -258,7 +258,7 @@ export async function buildSnapshot(deps: AlertDeps = {}): Promise<Snapshot> {
     duplicate_titles: await sample(sql`
       select string_agg('PAN-' || number, ' / ') as label
         from requirements
-       where deleted_at is null
+       where deleted_at is null and state not in ('shelved', 'rejected', 'live')
        group by regexp_replace(lower(title), '[^一-龥a-z0-9]', '', 'g')
       having count(*) > 1
        order by count(*) desc limit 3`),

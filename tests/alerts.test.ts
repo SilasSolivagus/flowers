@@ -66,12 +66,12 @@ describe('规则：五条各自独立响', () => {
     expect(evaluateAlerts({ ...HEALTHY, gateEdge: null, gateUpstream: null }).map((a) => a.key)).toEqual(['gate_down']);
   });
 
-  it('P1：个人推送失败 ≥3 条 / 待排期积压 / 卡住 / 收集久放', () => {
+  it('P1：个人推送失败 ≥3 条 / 待排期积压 / 卡住（收集久放已降级不触发独立 P1）', () => {
     expect(evaluateAlerts({ ...HEALTHY, personalFailedRecent: 3 }).map((a) => a.key)).toEqual(['personal_failed']);
     expect(evaluateAlerts({ ...HEALTHY, personalFailedRecent: 2 })).toEqual([]);
     expect(evaluateAlerts({ ...HEALTHY, queueBacklog: 16 }).map((a) => a.key)).toEqual(['queue_backlog']);
     expect(evaluateAlerts({ ...HEALTHY, stuck: { review: 2, queue: 0, dev: 1 } }).map((a) => a.key)).toEqual(['stuck']);
-    expect(evaluateAlerts({ ...HEALTHY, inboxOverdue: 4 }).map((a) => a.key)).toEqual(['inbox_overdue']);
+    expect(evaluateAlerts({ ...HEALTHY, inboxOverdue: 4 })).toEqual([]);
   });
 
   it('P2/P3：延期版本 / 发版前未提测 / 未绑定成员 / 同名重复', () => {

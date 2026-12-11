@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { sql } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
+import { configSheetUrl } from '../sheet/config-sheet.js';
 import { readSetting, writeSetting } from '../uemaster/settings.js';
 import {
   checkWebhook, dailyImageDedupKey, enqueueOutbox, outboxGroupTarget,
@@ -38,6 +39,8 @@ export const GROUP_EVENT_TYPES = [
   'requirement.evaluated',
   'requirement.review_requested',
   'requirement.review_passed',
+  'requirement.auto_test',
+  'requirement.config_check_updated',
   'requirement.rejected',
   'requirement.shelved',
   'requirement.auto_live',
@@ -184,6 +187,8 @@ const EVENT_LABEL: Record<GroupEventType, string> = {
   'requirement.evaluated': '立项',
   'requirement.review_requested': '提交评审',
   'requirement.review_passed': '评审通过',
+  'requirement.auto_test': '进入测试中',
+  'requirement.config_check_updated': '业务配置状态更新',
   'requirement.rejected': '需求拒绝',
   'requirement.shelved': '需求搁置',
   'requirement.auto_live': '版本上线 · 待验收',
@@ -200,6 +205,8 @@ const EVENT_TONE: Record<GroupEventType, 'info' | 'warning' | 'comment'> = {
   'requirement.evaluated': 'info',
   'requirement.review_requested': 'comment',
   'requirement.review_passed': 'info',
+  'requirement.auto_test': 'info',
+  'requirement.config_check_updated': 'comment',
   'requirement.rejected': 'warning',
   'requirement.shelved': 'warning',
   'requirement.auto_live': 'info',
@@ -290,10 +297,30 @@ export function renderEventMessage(item: GroupEventItem, baseUrl: string): strin
       ? item.payload.to
       : item.actor;
     lines.push(`> 负责人　<font color="comment">${oldOwner}</font> → <font color="info">${newOwner}</font>`);
+  } else if (type === 'requirement.config_check_updated') {
+    const CONFIG_TEXT: Record<string, string> = {
+      none: '无配置',
+      pending: '有配置 · 待自检',
+      passed: '预发已通过',
+    };
+    const fromCfg = from === null ? '未标记' : (CONFIG_TEXT[from] ?? from);
+    const toCfg = to === null ? '未标记' : (CONFIG_TEXT[to] ?? to);
+    lines.push(`> 业务配置　<font color="comment">${fromCfg}</font> → <font color="info">${toCfg}</font>`);
+    lines.push(`> [打开业务配置自检总表](${configSheetUrl()})`);
   } else if (from !== null || to !== null) {
     // 两个都没有就不画这一行（2026-11-11）：原来硬画成「空 → 空」，读者只会问
     // 「什么是空到空」。没有状态可说的播报（导入、认领之后的评审通过）不该自带一行噪音。
     lines.push(`> 状态　<font color="comment">${fromText}</font> → <font color="${tone}">${toText}</font>`);
+  }
+
+  if (type === 'requirement.auto_test') {
+    const ownerName = typeof item.ownerName === 'string' && item.ownerName.trim() !== ''
+      ? item.ownerName.trim()
+      : null;
+    if (ownerName !== null) {
+      lines.push(`> 负责人　<font color="info">${ownerName}</font>`);
+    }
+    lines.push(`> 请确认是否涉及后台配置；涉及请登记 [业务配置自检总表](${configSheetUrl()}) 并完成预发自检，无配置请在需求卡标为「无配置」`);
   }
 
   const reason = typeof item.payload.reason === 'string' && item.payload.reason.trim() !== ''

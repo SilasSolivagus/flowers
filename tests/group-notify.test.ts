@@ -77,6 +77,8 @@ describe('状态变动：一条事件一条消息，版式与 Flower 一致', ()
     expect(label('requirement.evaluated')).toBe('立项');
     expect(label('requirement.review_requested')).toBe('提交评审');
     expect(label('requirement.review_passed')).toBe('评审通过');
+    expect(label('requirement.auto_test')).toBe('进入测试中');
+    expect(label('requirement.config_check_updated')).toBe('业务配置状态更新');
     expect(label('requirement.rejected')).toBe('需求拒绝');
     expect(label('requirement.shelved')).toBe('需求搁置');
     expect(label('requirement.auto_live')).toBe('版本上线 · 待验收');
@@ -87,6 +89,8 @@ describe('状态变动：一条事件一条消息，版式与 Flower 一致', ()
     expect(tone('requirement.review_passed')).toBe('info');
     expect(tone('requirement.auto_live')).toBe('info');
     expect(tone('requirement.evaluated')).toBe('info');
+    expect(tone('requirement.auto_test')).toBe('info');
+    expect(tone('requirement.config_check_updated')).toBe('comment');
     expect(tone('requirement.rejected')).toBe('warning');
     expect(tone('requirement.shelved')).toBe('warning');
     expect(tone('requirement.rolled_back')).toBe('warning');
@@ -133,6 +137,28 @@ describe('状态变动：一条事件一条消息，版式与 Flower 一致', ()
     const live = renderEventMessage(item({ type: 'requirement.auto_live', actor: 'system' }), BASE)!;
     expect(live).toContain('> 请提出人 王妍 验收');
     expect(live).toContain('系统 · ');
+  });
+
+  it('进入测试中与业务配置更新：均附配置总表链接，标无配置也播报', () => {
+    const autoTest = renderEventMessage(item({
+      type: 'requirement.auto_test',
+      actor: 'system',
+      ownerName: '吕正豪',
+      payload: { from: 'dev', to: 'test' },
+    }), BASE)!;
+    expect(autoTest).toContain('<font color="info">进入测试中</font>');
+    expect(autoTest).toContain('> 负责人　<font color="info">吕正豪</font>');
+    expect(autoTest).toContain('[业务配置自检总表](');
+    expect(autoTest).toContain('标为「无配置」');
+
+    const markNone = renderEventMessage(item({
+      type: 'requirement.config_check_updated',
+      actor: '吕正豪',
+      payload: { from: null, to: 'none' },
+    }), BASE)!;
+    expect(markNone).toContain('业务配置状态更新');
+    expect(markNone).toContain('> 业务配置　<font color="comment">未标记</font> → <font color="info">无配置</font>');
+    expect(markNone).toContain('[打开业务配置自检总表](');
   });
 
   it('认不出的类型返回 null（不发一句空话）', () => {

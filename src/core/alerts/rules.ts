@@ -1,3 +1,5 @@
+import { configSheetUrl } from '../sheet/config-sheet.js';
+
 /**
  * 告警规则（2026-11-11，H1 的 P0 五条）。
  *
@@ -53,6 +55,7 @@ export type Snapshot = {
   lateReleases: number;
   /** 距发版 ≤3 天、但还有没提测的需求（ready）的条数。 */
   untestedNearRelease: number;
+  unverifiedConfigNearRelease?: number;
   /** 在册但既没绑 userid 也没设 webhook 的人。 */
   unboundMembers: number;
   /** 同名重复需求的对数。 */
@@ -134,17 +137,7 @@ export function evaluateAlerts(snapshot: Snapshot): Alert[] {
     });
   }
 
-  if (snapshot.inboxOverdue > 0) {
-    alerts.push({
-      key: 'inbox_overdue',
-      level: 'p1',
-      title: '收集久放',
-      detail: `收集里有 ${snapshot.inboxOverdue} 条超过 ${INBOX_OVERDUE_DAYS} 天没立项。`,
-      samples: snapshot.samples.inbox_overdue ?? [],
-      nextStep: '按名单逐条决定：补六问后立项，或者当场拒绝 / 搁置。',
-      link: '/?state=inbox',
-    });
-  }
+  // inbox_overdue（收集久放）已降级为周五巡检汇总统计，不再触发独立 P1 即时告警。
 
   // ── P2：版本与交付 ─────────────────────────────────────────────────────
   if (snapshot.lateReleases > 0) {
@@ -168,6 +161,19 @@ export function evaluateAlerts(snapshot: Snapshot): Alert[] {
       samples: snapshot.samples.release_untested ?? [],
       nextStep: '今天确认这几条能不能赶上；赶不上就挪到下一版（版本页改进度）。',
       link: '/releases',
+    });
+  }
+
+  const n = snapshot.unverifiedConfigNearRelease ?? 0;
+  if (n > 0) {
+    alerts.push({
+      key: 'unverified_config_near_release',
+      level: 'p2',
+      title: '临近发版存在未自检配置',
+      detail: `距发版不足 2 天，有 ${n} 条需求标注了后台配置但尚未完成预发自检。`,
+      samples: snapshot.samples.unverified_config_near_release ?? [],
+      nextStep: `请负责人先在《产品业务配置与上线自检清单》核对正式内容并贴图，再于 Flowers 逐项确认通过：${configSheetUrl()}`,
+      link: '/?state=test',
     });
   }
 
