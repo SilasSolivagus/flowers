@@ -35,8 +35,14 @@ export const QUEUE_SHEET_TARGET = 'queue-sheet';
 export const DEFAULT_QUEUE_SHEET_DOC =
   'https://doc.weixin.qq.com/sheet/e3_AZ4AigbQAKcCNvihAC03dRSCODHl1';
 
-/** 「待排期需求」那一格的 sheet_id（`tab=` 参数里那个）。 */
-export const DEFAULT_QUEUE_SHEET_TAB = 'kvf2dh';
+/** 「待排期需求」那一格的默认标题（动态定位优先按标题匹配未隐藏页签）。 */
+export const DEFAULT_QUEUE_SHEET_TITLE = '待排期需求';
+
+/** 「待排期需求」那一格的回退 sheet_id（`tab=` 参数里那个）。 */
+export const DEFAULT_QUEUE_SHEET_TAB = 'pdwpvq';
+
+/** 单次读 A 列的最大行数上限（实际取 `min(sheet.row_count, MAX_EXISTING_ID_ROWS)`，防越界）。 */
+const MAX_EXISTING_ID_ROWS = 2000;
 
 /** 列的语义顺序。改这里的顺序 = 改表里的列顺序，两处必须一起改。 */
 export const QUEUE_SHEET_COLUMNS = [
@@ -161,10 +167,38 @@ export const MSG_SHEET_NO_BINARY = '没装 wecom-cli，先 npm i -g @wecom/cli';
 export const MSG_SHEET_UNAUTHORIZED = '企微未授权：先在企业微信里扫码（wecom-cli auth init）';
 
 /**
+ * 从非 0 退出的 `wecom-cli` 输出里提取单行可读错误。
+ * CLI 报错常输出多行格式化 JSON（第一行只有一个 `{`），直接取首行会把真正的
+ * `error.message` / `errmsg` 吞掉；先尝试解析 JSON 里的错误字段，退化为单行截断。
+ */
+function summarizeCliFailure(raw: string): string {
+  const trimmed = raw.trim();
+  if (trimmed === '') return '（输出是空的）';
+
+  const parsed = parseResponse(trimmed);
+  if (parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)) {
+    const body = parsed as Record<string, unknown>;
+    const nested = body.error;
+    if (nested !== null && typeof nested === 'object' && !Array.isArray(nested)) {
+      const errObj = nested as Record<string, unknown>;
+      const msg = typeof errObj.message === 'string' ? errObj.message.trim() : '';
+      const errCode = typeof errObj.code === 'number' || typeof errObj.code === 'string' ? errObj.code : null;
+      if (msg !== '') return errCode !== null ? `${msg}（code ${errCode}）` : msg;
+    }
+    const errmsg = typeof body.errmsg === 'string' ? body.errmsg.trim() : '';
+    const errcode = errcodeOf(body);
+    if (errmsg !== '') return errcode !== null ? `${errmsg}（errcode ${errcode}）` : errmsg;
+  }
+
+  const compact = trimmed.replace(/\s+/g, ' ');
+  return compact.length > 240 ? `${compact.slice(0, 240)}…` : compact;
+}
+
+/**
  * 跑一次 `wecom-cli`。判据顺序与 `export/queue.ts` 的 `callCli` 一模一样
  * （spawn 失败 → 退出码 → 不是 JSON → errcode），差别只有返回值形状。
  */
-async function callSheet<T>(
+export async function callSheet<T>(
   run: Runner, bin: string, argv: string[], timeoutMs: number,
   pick: (body: Record<string, unknown>) => T | null,
 ): Promise<SheetResult<T>> {
@@ -182,8 +216,8 @@ async function callSheet<T>(
   if (result.exitCode !== 0) {
     if (looksUnauthorized(combined)) return { ok: false, code: 'unauthorized', message: MSG_SHEET_UNAUTHORIZED };
     const code = result.exitCode === null ? '被信号终止' : `退出码 ${result.exitCode}`;
-    const first = (result.stderr || result.stdout).split('\n').map((s) => s.trim()).find(Boolean) ?? '（输出是空的）';
-    return { ok: false, code: 'cli_failed', message: `企微命令失败（${code}）：${redact(first)}` };
+    const summary = summarizeCliFailure(result.stderr || result.stdout);
+    return { ok: false, code: 'cli_failed', message: `企微命令失败（${code}）：${redact(summary)}` };
   }
 
   const response = parseResponse(result.stdout);
@@ -203,20 +237,75 @@ async function callSheet<T>(
   return { ok: true, value };
 }
 
+export type ResolvedQueueSheet = {
+  tab: string;
+  rowCount: number;
+};
+
 /**
- * 读 A 列，拿到表里已经存在的 `#`。
- *
- * 为什么读 400 行而不是 `row_count`：`sheet get` 报的 208 是**网格尺寸**，真实数据
- * 只有 22 行。多读一些不花什么钱（一次调用），读少了会漏掉下半张表。
+ * 调 `wecom-cli sheet get` 动态解析目标工作表的 `sheet_id` 与真实 `row_count`：
+ * 1. 若显式传了 `deps.tab` 或设了 `FLOWERS_QUEUE_SHEET_TAB`，按该 `sheet_id` 匹配；
+ * 2. 否则优先找未隐藏且标题等于 `待排期需求` 的页签（防止维护人把旧页签改名为迭代号后写错页），
+ *    再退化为同名页签或 `DEFAULT_QUEUE_SHEET_TAB`。
  */
-export async function readExistingIds(deps: SheetDeps = {}): Promise<SheetResult<string[]>> {
-  const { doc, tab, bin } = sheetTarget(deps);
+export async function resolveQueueSheet(deps: SheetDeps = {}): Promise<SheetResult<ResolvedQueueSheet>> {
+  const { doc, bin } = sheetTarget(deps);
+  const explicitTab = deps.tab ?? process.env.FLOWERS_QUEUE_SHEET_TAB ?? null;
   const run = deps.run ?? defaultRunner;
   const timeoutMs = deps.timeoutMs ?? DEFAULT_TIMEOUT_MS;
 
   return callSheet(
     run, bin,
-    ['sheet', 'ranges', 'get', '--docid', doc, '--sheet-id', tab, '--range', 'A1:A400'],
+    ['sheet', 'get', '--docid', doc],
+    timeoutMs,
+    (body) => {
+      const sheets = body.sheets;
+      if (!Array.isArray(sheets)) return null;
+      type RawSheet = { sheet_id?: unknown; title?: unknown; row_count?: unknown; is_hidden?: unknown };
+      const valid = sheets.filter(
+        (s): s is RawSheet => typeof s === 'object' && s !== null && typeof (s as RawSheet).sheet_id === 'string',
+      );
+      const picked = explicitTab !== null
+        ? valid.find((s) => s.sheet_id === explicitTab)
+        : (
+          valid.find((s) => s.title === DEFAULT_QUEUE_SHEET_TITLE && s.is_hidden !== true)
+          ?? valid.find((s) => s.title === DEFAULT_QUEUE_SHEET_TITLE)
+          ?? valid.find((s) => s.sheet_id === DEFAULT_QUEUE_SHEET_TAB)
+        );
+      if (!picked || typeof picked.sheet_id !== 'string') return null;
+      const rawRows = typeof picked.row_count === 'number' && Number.isFinite(picked.row_count)
+        ? Math.floor(picked.row_count)
+        : 1;
+      return {
+        tab: picked.sheet_id,
+        rowCount: Math.min(MAX_EXISTING_ID_ROWS, Math.max(1, rawRows)),
+      };
+    },
+  );
+}
+
+/**
+ * 读 A 列，拿到表里已经存在的 `#`。
+ * 按工作表真实 `rowCount` 生成 `A1:A<rowCount>`，避免超出网格上限触发 640027 越界。
+ */
+export async function readExistingIds(
+  deps: SheetDeps = {},
+  resolved?: ResolvedQueueSheet,
+): Promise<SheetResult<string[]>> {
+  const targetMeta = resolved ?? await (async () => {
+    const r = await resolveQueueSheet(deps);
+    return r.ok ? r.value : r;
+  })();
+  if ('ok' in targetMeta) return targetMeta;
+
+  const { doc, bin } = sheetTarget(deps);
+  const run = deps.run ?? defaultRunner;
+  const timeoutMs = deps.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+  const range = `A1:A${targetMeta.rowCount}`;
+
+  return callSheet(
+    run, bin,
+    ['sheet', 'ranges', 'get', '--docid', doc, '--sheet-id', targetMeta.tab, '--range', range],
     timeoutMs,
     (body) => {
       const content = body.content;

@@ -65,6 +65,16 @@ function ok(stdout: unknown): RunResult {
   return { exitCode: 0, timedOut: false, spawnError: null, stdout: JSON.stringify(stdout), stderr: '' };
 }
 
+function defaultSheetMeta() {
+  return ok({
+    sheets: [
+      { sheet_id: 'io1s5p', title: '待排期需求（全部）', row_count: 196, is_hidden: true },
+      { sheet_id: 'pdwpvq', title: '待排期需求', row_count: 197, is_hidden: false },
+      { sheet_id: 'kvf2dh', title: '20261215', row_count: 207, is_hidden: false },
+    ],
+  });
+}
+
 describe('行形状：11 格', () => {
   it('列名固定为汇总表那 11 列', () => {
     expect(QUEUE_SHEET_COLUMNS).toEqual([
@@ -166,6 +176,7 @@ describe('扫一轮：写一次、跳过已有的、失败留痕', () => {
     const calls: string[][] = [];
     const run: Runner = async (_bin, argv) => {
       calls.push(argv);
+      if (argv[0] === 'sheet' && argv[1] === 'get') return defaultSheetMeta();
       if (argv.includes('ranges')) return ok({ errcode: 0, content: '#\n1\nPAN-2\n' });
       return ok({ errcode: 0, errmsg: 'ok' });
     };
@@ -176,9 +187,14 @@ describe('扫一轮：写一次、跳过已有的、失败留痕', () => {
     expect(result.summary.written).toBe(1);
     expect(result.summary.failed).toBe(0);
 
+    const ranges = calls.find((argv) => argv.includes('ranges'));
+    expect(ranges).toBeDefined();
+    expect(ranges).toContain('pdwpvq');
+    expect(ranges).toContain('A1:A197');
+
     const append = calls.find((argv) => argv.includes('append'));
     expect(append).toBeDefined();
-    expect(append).toContain('kvf2dh');
+    expect(append).toContain('pdwpvq');
     const rowJson = append![append!.indexOf('--row') + 1]!;
     const parsed = JSON.parse(rowJson) as { values: unknown[] };
     expect(parsed.values).toHaveLength(11);
@@ -197,6 +213,7 @@ describe('扫一轮：写一次、跳过已有的、失败留痕', () => {
 
     let appended = 0;
     const run: Runner = async (_bin, argv) => {
+      if (argv[0] === 'sheet' && argv[1] === 'get') return defaultSheetMeta();
       if (argv.includes('ranges')) {
         return ok({ errcode: 0, content: `#\n1\nPAN-${created.number}\n` });
       }
@@ -218,6 +235,7 @@ describe('扫一轮：写一次、跳过已有的、失败留痕', () => {
     const created = await toQueue(PM, '写不进去的那条');
 
     const run: Runner = async (_bin, argv) => {
+      if (argv[0] === 'sheet' && argv[1] === 'get') return defaultSheetMeta();
       if (argv.includes('ranges')) return ok({ errcode: 0, content: '#\n' });
       return ok({ errcode: 40001, errmsg: 'invalid sheet_id' });
     };
@@ -237,6 +255,7 @@ describe('扫一轮：写一次、跳过已有的、失败留痕', () => {
 
     let appended = 0;
     const run: Runner = async (_bin, argv) => {
+      if (argv[0] === 'sheet' && argv[1] === 'get') return defaultSheetMeta();
       if (argv.includes('ranges')) {
         return { exitCode: 1, timedOut: false, spawnError: null, stdout: '', stderr: 'boom' };
       }
@@ -247,5 +266,56 @@ describe('扫一轮：写一次、跳过已有的、失败留痕', () => {
     const result = await sweepQueueSheet(db, { run });
     expect(result.ok).toBe(false);
     expect(appended).toBe(0);
+  });
+
+  it('CLI 非 0 退出且输出多行 JSON 错误时，提取 error.message 与 code 而非截成 {', async () => {
+    await toQueue(PM, 'JSON 报错解析');
+
+    const run: Runner = async (_bin, argv) => {
+      if (argv[0] === 'sheet' && argv[1] === 'get') return defaultSheetMeta();
+      if (argv.includes('ranges')) {
+        return {
+          exitCode: 1,
+          timedOut: false,
+          spawnError: null,
+          stdout: '',
+          stderr: JSON.stringify({
+            error: {
+              code: 640027,
+              message: 'range "A1:A400" 越界：end_row=399 超过 max_row=206',
+            },
+          }, null, 2),
+        };
+      }
+      return ok({ errcode: 0 });
+    };
+
+    const result = await sweepQueueSheet(db, { run });
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.message).toContain('640027');
+    expect(result.message).toContain('越界');
+    expect(result.message).not.toMatch(/：\{$/);
+  });
+
+  it('已上线/搁置/驳回的需求自动跳过，不调用 CLI 也不写入汇总表', async () => {
+    const created = await toQueue(PM, '早已上线的需求');
+    await db.execute(sql`update requirements set state = 'live' where id = ${created.id}`);
+
+    const run: Runner = async () => {
+      throw new Error('终态需求不该触发任何 CLI 调用');
+    };
+
+    const result = await sweepQueueSheet(db, { run });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.summary.scanned).toBe(1);
+    expect(result.summary.skipped).toBe(1);
+    expect(result.summary.written).toBe(0);
+
+    const after = await db.execute<{ state: string; last_error: string | null }>(sql`
+      select state, last_error from sheet_sync where requirement_id = ${created.id}`);
+    expect(after.rows[0]?.state).toBe('ok');
+    expect(after.rows[0]?.last_error).toContain('已终态');
   });
 });

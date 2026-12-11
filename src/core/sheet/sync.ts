@@ -2,7 +2,8 @@ import { sql } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import type { Runner } from '../notify/wecom.js';
 import {
-  QUEUE_SHEET_TARGET, appendQueueRow, queueSheetCells, readExistingIds, type QueueSheetSource,
+  QUEUE_SHEET_TARGET, appendQueueRow, queueSheetCells, readExistingIds, resolveQueueSheet,
+  type QueueSheetSource,
 } from './queue-sheet.js';
 
 /**
@@ -37,7 +38,10 @@ export type SweepSummary = {
   rows: Array<{ number: number; state: 'ok' | 'skipped' | 'failed'; message: string }>;
 };
 
-type PendingRow = QueueSheetSource & { requirementId: string };
+type PendingRow = QueueSheetSource & { requirementId: string; requirementState: string };
+
+/** 已经进入终态的需求不再补写进「待排期需求」汇总表。 */
+const TERMINAL_REQUIREMENT_STATES = new Set(['live', 'shelved', 'rejected']);
 
 /**
  * 登记一条「该写进汇总表」。**在状态迁移的事务里调**。
@@ -63,11 +67,11 @@ export async function enqueueQueueSheet(tx: Executor, requirementId: string): Pr
  */
 async function loadPending(db: Db, limit: number): Promise<PendingRow[]> {
   const found = await db.execute<{
-    id: string; number: number; title: string; owner: string | null; priority: string | null;
+    id: string; number: number; title: string; state: string; owner: string | null; priority: string | null;
     platforms: string[] | null; outcome: string | null; problem: string | null;
     prd_url: string | null; remark: string | null;
   }>(sql`
-    select r.id, r.number, r.title, m.name as owner, r.priority, r.platforms,
+    select r.id, r.number, r.title, r.state, m.name as owner, r.priority, r.platforms,
            r.outcome, r.problem, r.prd_url, r.remark
       from sheet_sync s
       join requirements r on r.id = s.requirement_id
@@ -80,6 +84,7 @@ async function loadPending(db: Db, limit: number): Promise<PendingRow[]> {
 
   return found.rows.map((row) => ({
     requirementId: row.id,
+    requirementState: row.state,
     number: Number(row.number),
     title: row.title,
     owner: row.owner,
@@ -138,13 +143,33 @@ export async function sweepQueueSheet(db: Db, deps: SweepDeps = {}): Promise<
     return { ok: true, summary: { scanned: 0, written: 0, skipped: 0, failed: 0, rows: [] } };
   }
 
-  const existing = await readExistingIds(deps);
+  const summary: SweepSummary = { scanned: rows.length, written: 0, skipped: 0, failed: 0, rows: [] };
+  const activeRows: PendingRow[] = [];
+
+  for (const row of rows) {
+    if (TERMINAL_REQUIREMENT_STATES.has(row.requirementState)) {
+      const cells = queueSheetCells(row);
+      await markOk(db, row.requirementId, cells, `需求已终态（${row.requirementState}），跳过写入`);
+      summary.skipped += 1;
+      summary.rows.push({ number: row.number, state: 'skipped', message: `已终态（${row.requirementState}）` });
+      continue;
+    }
+    activeRows.push(row);
+  }
+
+  if (activeRows.length === 0) {
+    return { ok: true, summary };
+  }
+
+  const resolved = await resolveQueueSheet(deps);
+  if (!resolved.ok) return { ok: false, message: resolved.message };
+
+  const targetDeps: SweepDeps = { ...deps, tab: resolved.value.tab };
+  const existing = await readExistingIds(targetDeps, resolved.value);
   if (!existing.ok) return { ok: false, message: existing.message };
   const seen = new Set(existing.value);
 
-  const summary: SweepSummary = { scanned: rows.length, written: 0, skipped: 0, failed: 0, rows: [] };
-
-  for (const row of rows) {
+  for (const row of activeRows) {
     const cells = queueSheetCells(row);
     const id = cells[0] ?? '';
 
@@ -155,7 +180,7 @@ export async function sweepQueueSheet(db: Db, deps: SweepDeps = {}): Promise<
       continue;
     }
 
-    const appended = await appendQueueRow(cells, deps);
+    const appended = await appendQueueRow(cells, targetDeps);
     if (appended.ok) {
       await markOk(db, row.requirementId, cells, null);
       summary.written += 1;
