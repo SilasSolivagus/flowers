@@ -5,7 +5,7 @@ import { tick } from '../clock/tick.js';
 import type { Skipped } from '../clock/skips.js';
 import { pendingDeliveries, type DeliveryCandidate } from '../read/notify.js';
 import { prefsOf, type Level } from './prefs.js';
-import { eventTimeText } from './group.js';
+import { eventTimeText, publicBaseUrl } from './group.js';
 import { checkWecomBindings, type BindingAlert } from './self-heal.js';
 import {
   enqueueOutbox, lookupUserid, messageOf, personalDedupKey, resolveOutboxBin,
@@ -198,6 +198,13 @@ export async function dispatchWecom(
     dryRun, perMemberLimit, sent: 0, failed: 0, skipped: 0, planned: 0, disabled: 0, members: [],
   };
 
+  const baseUrl = await publicBaseUrl(database);
+  const linkOf = (candidate: DeliveryCandidate): string | null => (
+    candidate.requirementId !== null && !/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/|$)/.test(baseUrl)
+      ? `${baseUrl}/?open=${candidate.requirementId}`
+      : null
+  );
+
   for (const row of rows.rows) {
     const member = toMember(row);
     const level = prefsOf(member.notifyPrefs).wecom;
@@ -233,9 +240,11 @@ export async function dispatchWecom(
 
     const ownWebhook = typeof member.wecomWebhook === 'string' ? member.wecomWebhook.trim() : '';
     if (ownWebhook !== '') {
+      const richColor = ownWebhook.startsWith('https://qyapi.weixin.qq.com/');
       for (const candidate of candidates) {
         const content = messageOf(candidate.headline, candidate.sentence, {
-          actor: candidate.actor, at: candidate.at, timeText: eventTimeText,
+          ...candidate, timeText: eventTimeText,
+          url: linkOf(candidate), richColor,
         });
         if (dryRun) {
           run.planned += 1;
@@ -287,7 +296,8 @@ export async function dispatchWecom(
 
     for (const candidate of candidates) {
       const content = messageOf(candidate.headline, candidate.sentence, {
-        actor: candidate.actor, at: candidate.at, timeText: eventTimeText,
+        ...candidate, timeText: eventTimeText,
+        url: linkOf(candidate), richColor: false,
       });
       if (dryRun) {
         run.planned += 1;

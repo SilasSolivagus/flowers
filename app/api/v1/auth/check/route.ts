@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 
-import { hasActiveSession } from '../../../../../src/core/read/member';
+import { activeSessionMember } from '../../../../../src/core/read/member';
 
 /**
  * 给 edge 的 `auth_request` 用的会话校验口（2026-11-11）。
@@ -26,7 +26,7 @@ import { hasActiveSession } from '../../../../../src/core/read/member';
  */
 export const dynamic = 'force-dynamic';
 
-const KNOWN_PERMS = new Set(['b123']);
+const KNOWN_PERMS = new Set(['b123', 'pm_owner']);
 
 export async function GET(request: Request): Promise<Response> {
   const perm = new URL(request.url).searchParams.get('perm') ?? '';
@@ -37,9 +37,23 @@ export async function GET(request: Request): Promise<Response> {
     });
   }
 
-  const ok = await hasActiveSession();
-  return new NextResponse(ok ? 'ok\n' : 'unauthorized\n', {
-    status: ok ? 200 : 401,
+  const member = await activeSessionMember();
+  if (member === null) {
+    return new NextResponse('unauthorized\n', {
+      status: 401,
+      headers: { 'cache-control': 'no-store' },
+    });
+  }
+
+  if (perm === 'pm_owner' && member.role !== 'product_owner') {
+    return new NextResponse('forbidden\n', {
+      status: 403,
+      headers: { 'cache-control': 'no-store' },
+    });
+  }
+
+  return new NextResponse('ok\n', {
+    status: 200,
     headers: { 'cache-control': 'no-store' },
   });
 }

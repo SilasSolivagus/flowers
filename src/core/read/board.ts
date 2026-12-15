@@ -1,3 +1,4 @@
+import type { ConfigCheck } from '../requirements/config-check.js';
 import { sql, type SQL } from 'drizzle-orm';
 import { db } from '../../db/client.js';
 import { AppError } from '../errors.js';
@@ -23,6 +24,8 @@ export const BOARD_STATES: readonly State[] = [
 export type WaitingOn = 'person' | 'clock' | 'none';
 
 export type BoardCard = {
+  state: State;
+  configCheck: ConfigCheck | null;
   id: string;
   number: number;
   title: string;
@@ -153,6 +156,7 @@ function isPastDay(raw: string | null, today: number): boolean {
 
 /** 一行需求的原始形状（SQL 出来什么样就是什么样）。 */
 type Row = {
+  config_check: ConfigCheck | null;
   id: string;
   number: number;
   title: string;
@@ -506,7 +510,7 @@ export async function readBoard(
     select r.id,
            r.number,
            r.title,
-           r.state,
+           r.state, r.config_check,
            r.delivery_mode,
            r.requester,
            exists (select 1 from members mr where mr.name = r.requester) as requester_is_member,
@@ -579,6 +583,8 @@ export async function readBoard(
     const missing = missingDeadlines(row);
     const waiting = waitingFor(row, today, inspectAtLabel, missing);
     cards.push({
+      state: row.state,
+      configCheck: row.config_check,
       id: row.id,
       number: Number(row.number),
       title: row.title,

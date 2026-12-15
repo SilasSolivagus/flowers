@@ -6,6 +6,7 @@ import type { Detail, DetailRef, DetailReview } from '../../src/core/read/detail
 import type { State } from '../../src/core/state-machine';
 import type { Member } from '../../src/core/read/member';
 import { formatMonthDay } from '../../src/core/read/board';
+import { ConfigCheckRow } from './ConfigCheckRow';
 import { DESCRIPTIVE_FIELDS } from '../../src/core/requirements/fields';
 import { ScrollTop } from './ScrollTop';
 import { STATE_LABEL } from '../../src/core/state-machine';
@@ -405,6 +406,7 @@ export function Drawer({
                   <dd className="full">{info.skipReason}</dd>
                 </>
               )}
+              <ConfigCheckRow key={detail.id} id={detail.id} info={info} canEdit={detail.permissions.edit} />
             </dl>
           </section>
 
@@ -514,6 +516,7 @@ export function Drawer({
             actions={detail.actions}
             releases={releases}
             missing={missing}
+            configCheck={detail.info.configCheck}
           />
         )}
       </aside>

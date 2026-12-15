@@ -79,14 +79,16 @@ export async function currentMember(): Promise<string> {
  * （然后每个动作都撞一句「这个名字不在名册上」——一个能进每一扇门但什么都做不了的
  * 状态，是最难解释的 bug）。
  */
-export async function hasActiveSession(): Promise<boolean> {
+export async function activeSessionMember(): Promise<Member | null> {
   const ticket = await readSessionTicket();
-  if (ticket === null) return false;
+  if (ticket === null) return null;
   const member = await memberByName(db, ticket.name);
-  if (member === null || member.deactivatedAt !== null) return false;
-  // 纪元对不上 = 这张票签的时候他还有那个权限，之后被改过角色 / 条线 / 密码。
-  // 实测过：房超被改成 PM 之后仍然是登录态，直到他自己退出。降权不及时等于没降权。
-  return epochMatches(ticket.epoch, member);
+  if (member === null || member.deactivatedAt !== null) return null;
+  return epochMatches(ticket.epoch, member) ? member : null;
+}
+
+export async function hasActiveSession(): Promise<boolean> {
+  return (await activeSessionMember()) !== null;
 }
 
 /** 票里的纪元与库里那一列是不是同一时刻（容忍 1 秒：PG 的微秒在 ms 上会舍入）。 */

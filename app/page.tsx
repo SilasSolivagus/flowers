@@ -142,6 +142,7 @@ export default async function BoardPage({
             platforms: detail.info.platforms,
             // 优先级（P4-09）：单选初值。null = 未定（新建时也是 null）。
             priority: detail.info.priority,
+            configCheck: detail.info.configCheck,
             // 备注（2026-11-10）：只写进企微汇总表的那一列。
             remark: detail.info.remark,
           }}

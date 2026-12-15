@@ -1,6 +1,7 @@
 import { execFile } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { sql } from 'drizzle-orm';
+import { configSheetUrl } from '../sheet/config-sheet.js';
 import type { Db } from '../../db/client.js';
 import {
   DEFAULT_TIMEOUT_MS, MSG_MISSING_BINARY, MSG_UNAUTHORIZED, errcodeOf, looksUnauthorized,
@@ -300,9 +301,9 @@ export const SEND_TIMEOUT_MS = 30_000;
  * ——「谁动的、什么时候动的」全靠猜。两个频道说同一件事，就不该只在一个频道里署名。
  */
 /**
- * 私聊里不发 HTML：`<font color="…">` 在企微单聊 markdown 里有效，但个人机器人常常被
- * 接到第三方群桥（2026-11-11 李嘉那次），那边会把标签原样显示出来——读者看到的是
- * `<font color="comment">系统 · 11-11 10:50</font>` 这种噪音。私聊不需要颜色，剥掉。
+ * 企微单聊智能机器人（`aibot`）与第三方群桥均不渲染 `<font color="…">`（会原样裸露），
+ * 仅官方企微群 webhook（`qyapi.weixin.qq.com`）支持 `<font>`；调用方按渠道传 `richColor`。
+ * 另外标准 Markdown 中 `>` 引用块后须空一行再写落款，否则落款会被吸进竖线内。
  */
 function stripTags(text: string): string {
   return text.replace(/<\/?font[^>]*>/g, '');
@@ -311,14 +312,34 @@ function stripTags(text: string): string {
 export function messageOf(
   headline: string,
   sentence: string,
-  meta?: { actor: string; at: string; timeText: (raw: string) => string },
+  meta?: {
+    actor: string;
+    at: string;
+    timeText: (raw: string) => string;
+    url?: string | null;
+    richColor?: boolean;
+    type?: string;
+    configCheck?: string | null;
+  },
 ): string {
-  const lines = [`**${headline}**`, `${sentence}。`];
+  const title = meta?.url ? `**[${headline}](${meta.url})**` : `**${headline}**`;
+  const useColor = meta?.richColor !== false;
+  const punct = /[。！？…]$/.test(sentence) ? sentence : `${sentence}。`;
+  const body = meta ? `> ${punct}` : punct;
+  const lines = [title, body];
+  if (meta?.type === 'requirement.auto_test' && (meta.configCheck === 'pending' || meta.configCheck === null)) {
+    const reminder = meta.configCheck === 'pending'
+      ? '该需求涉及后台配置，请先在《产品业务配置与上线自检清单》补齐正式内容并完成预发自检，全部勾选通过后再交测。'
+      : '请确认是否涉及后台配置；涉及请登记配置总表并完成预发自检，无配置请在 Flowers 标为「无配置」。';
+    lines.push('', reminder, `[打开配置总表](${configSheetUrl()})`);
+  }
   if (meta && meta.timeText(meta.at) !== '') {
     const actor = meta.actor === 'system' ? '系统' : meta.actor;
-    lines.push(`<font color="comment">${actor} · ${meta.timeText(meta.at)}</font>`);
+    const footer = `${actor} · ${meta.timeText(meta.at)}`;
+    lines.push('', useColor ? `<font color="comment">${footer}</font>` : footer);
   }
-  return stripWrappers(stripTags(redact(lines.join('\n'))));
+  const rendered = lines.join('\n');
+  return stripWrappers(redact(useColor ? rendered : stripTags(rendered)));
 }
 
 export type SendOptions = {

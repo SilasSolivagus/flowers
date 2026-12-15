@@ -101,6 +101,7 @@ export const SHORT_LABEL: Record<string, string> = {
    * 不是六问里的文本，但它会出现在「更新描述」那条事件的一行里，所以短名必须在这张表。
    */
   priority: '优先级',
+  configCheck: '业务配置',
   /** 备注（2026-11-10）：与 `priority` 同位——不是六问，但会出现在「更新描述」的事件行里。 */
   remark: '备注',
   ...Object.fromEntries(DESCRIPTIVE_FIELDS.map((f) => [f.key, f.short])),
@@ -126,3 +127,13 @@ export function hintFor(
 
 /** 六问在库里的列名，顺序与 `DESCRIPTIVE_FIELDS` 相同（读模型拼 select 用）。 */
 export const DESCRIPTIVE_COLUMNS = DESCRIPTIVE_FIELDS.map((f) => f.column).join(', ');
+
+/** 网页表单、抽屉和变更记录共用的短标签。 */
+export const CONFIG_CHECK_LABELS = {
+  '': '未标注', none: '无配置', pending: '待自检', passed: '预发已通过',
+} as const;
+
+export function configFieldLabel(value: unknown): string {
+  if (value === 'none' || value === 'pending' || value === 'passed') return CONFIG_CHECK_LABELS[value];
+  return CONFIG_CHECK_LABELS[''];
+}

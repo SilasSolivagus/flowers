@@ -87,6 +87,7 @@ export function ReleasePlan({
           上一版直接把整块藏掉，页面上只剩一句灰字，owner 找不到「添加需求」在哪。
           现在表单一直在，只是下拉没得选、按钮禁用，并在旁边说清为什么。 */}
       <AddForm
+        key={`${releaseId}:${windowStart}:${releaseDate}`}
         releaseId={releaseId}
         windowStart={windowStart}
         releaseDate={releaseDate}

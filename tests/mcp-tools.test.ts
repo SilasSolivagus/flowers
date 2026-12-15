@@ -294,12 +294,18 @@ describe('写工具：每个都调到对的服务，actor 是 token 那个人', 
 
   it('requirement_submit_review', async () => {
     const id = await inInbox();
-    const submit = vi.spyOn(SERVICES, 'submitReview');
-    const got = await call('requirement_submit_review', {
+    const missing = await call('requirement_submit_review', {
       requirementId: id, prdUrl: 'https://doc.example.com/prd',
     });
+    expect(missing.isError).toBe(true);
+    expect(textOf(missing)).toContain('业务配置');
+
+    const submit = vi.spyOn(SERVICES, 'submitReview');
+    const got = await call('requirement_submit_review', {
+      requirementId: id, prdUrl: 'https://doc.example.com/prd', configCheck: 'pending',
+    });
     expect(submit).toHaveBeenCalledWith(db, '吕品', {
-      requirementId: id, prdUrl: 'https://doc.example.com/prd',
+      requirementId: id, prdUrl: 'https://doc.example.com/prd', configCheck: 'pending',
     });
     expect(jsonOf(got)).toMatchObject({ state: 'review', skippedEvaluation: true });
   });

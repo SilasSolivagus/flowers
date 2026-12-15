@@ -48,6 +48,8 @@ function html(value: BoardColumn): string {
 function card(number: number): BoardCard {
   return {
     id: `id-${number}`,
+    state: 'queue',
+    configCheck: null,
     number,
     title: `需求 ${number}`,
     owner: '吕品',

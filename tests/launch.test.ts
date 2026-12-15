@@ -4,6 +4,7 @@ import { sql } from 'drizzle-orm';
 import { db, pool } from '../src/db/client.js';
 import { createRequirement } from '../src/core/requirements/create.js';
 import { launchRequirement } from '../src/core/requirements/launch.js';
+import { setConfigMode } from '../src/core/requirements/config-check.js';
 import { resetDb, seedPeople } from './helpers/db.js';
 import { BRIEF } from './helpers/brief.js';
 
@@ -32,6 +33,16 @@ describe('手动确认上线（launch）', () => {
       to: 'live',
       reason: '手动确认上线',
     });
+  });
+
+  it('待预发自检阻止上线，标为无配置后可以上线', async () => {
+    const requirementId = await inState('test');
+    await setConfigMode(db, '吕品', { requirementId, mode: 'pending' });
+    await expect(launchRequirement(db, '吕品', { requirementId }))
+      .rejects.toMatchObject({ code: 'config_check_pending' });
+    await setConfigMode(db, '吕品', { requirementId, mode: 'none' });
+    await expect(launchRequirement(db, '吕品', { requirementId }))
+      .resolves.toEqual({ from: 'test', state: 'live' });
   });
 
   it('测试中 → 已上线，记录自定义说明', async () => {

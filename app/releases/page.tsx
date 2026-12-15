@@ -2,6 +2,7 @@ import Link from 'next/link';
 
 import { db } from '../../src/db/client';
 import { listReleases, releasableRequirements } from '../../src/core/read/version';
+import { defaultRelease, todayInShanghai } from '../../src/core/read/version-daily';
 import { previousRelease } from '../../src/core/releases/manage';
 import { Gantt } from '../components/Gantt';
 import { ReleaseForm } from '../components/ReleaseForm';
@@ -38,7 +39,7 @@ export default async function ReleasesPage({
   const releasable = await releasableRequirements();
   const { release, new: fresh, edit } = await searchParams;
   const wanted = typeof release === 'string' ? release : null;
-  const current = releases.find((r) => r.id === wanted) ?? releases[0] ?? null;
+  const current = releases.find((r) => r.id === wanted) ?? defaultRelease(releases, todayInShanghai());
 
   const creating = (typeof fresh === 'string' ? fresh : null) === '1';
   const editing = (typeof edit === 'string' ? edit : null) === '1' && current !== null;

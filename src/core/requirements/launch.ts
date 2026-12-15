@@ -1,4 +1,5 @@
 import type { Db } from '../../db/client.js';
+import { AppError } from '../errors.js';
 import { assertTrigger } from '../state-machine.js';
 import { recordEvent } from '../events.js';
 import { assertCan } from '../auth/guard.js';
@@ -32,6 +33,9 @@ export async function launchRequirement(db: Db, actor: string, raw: unknown): Pr
     }, 'edit');
 
     assertTrigger(row.state, 'live', 'launch');
+    if (row.config_check === 'pending') {
+      throw new AppError('config_check_pending', '该需求还有未通过预发自检的后台配置，请先逐项确认通过后再上线');
+    }
     const from = row.state as 'dev' | 'test';
 
     await moveTo(tx, requirementId, 'live');

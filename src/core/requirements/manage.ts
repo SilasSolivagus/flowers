@@ -1,10 +1,12 @@
+import { CreateInput } from './create.js';
+import type { ConfigCheck } from './config-check.js';
 import { sql } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { recordEvent } from '../events.js';
 import { AppError } from '../errors.js';
 import { parseRequirementId, requirePlainObject } from '../validate.js';
 import { assertCan, requirementFacts } from '../auth/guard.js';
-import { DESCRIPTIVE_FIELDS, SHORT_LABEL } from './fields.js';
+import { configFieldLabel, DESCRIPTIVE_FIELDS, SHORT_LABEL } from './fields.js';
 import { normalizePlatforms, platformsLabel, type PlatformKey } from './platforms.js';
 import { normalizePriority, priorityLabel, type PriorityKey } from './priority.js';
 
@@ -33,6 +35,7 @@ export const EDITABLE_FIELDS = [
   'type',
   'platforms',
   'priority',
+  'configCheck',
   // 备注（2026-11-10）：与六问一起改，但它不是第七问——不影响指纹、不喂生成。
   'remark',
 ] as const;
@@ -62,6 +65,7 @@ const VALUE_MAX = 80;
  * 优先级写成 P0 / 绿色通道（不是 `p0` / `green`：时间轴是给人读的）。
  */
 function brief(field: EditableField, value: Value): string | null {
+  if (field === 'configCheck') return configFieldLabel(value);
   if (field === 'priority') return value === null ? null : priorityLabel(value as string);
   if (Array.isArray(value)) return platformsLabel(value);
   if (value === null) return null;
@@ -99,6 +103,7 @@ function toPlatforms(value: unknown): PlatformKey[] | null {
 }
 
 type CurrentRow = {
+  config_check: ConfigCheck | null;
   id: string;
   title: string;
   context: string | null;
@@ -123,6 +128,7 @@ type Value = string | PlatformKey[] | PriorityKey | null;
 /** camelCase 的字段名 → 这一行上的当前值。只有一处映射，读与写都用它。 */
 function storedOf(row: CurrentRow, field: EditableField): Value {
   switch (field) {
+    case 'configCheck': return row.config_check;
     case 'title': return row.title;
     case 'context': return row.context;
     case 'problem': return row.problem;
@@ -155,6 +161,7 @@ function compareKey(value: Value): string {
 /** 同上，另一个方向：字段名 → 列名。SQL 的标识符不接受参数绑定，所以走白名单 raw。 */
 function columnOf(field: EditableField): string {
   switch (field) {
+    case 'configCheck': return 'config_check';
     case 'title': return 'title';
     case 'prdUrl': return 'prd_url';
     case 'type': return 'type';
@@ -214,6 +221,12 @@ export async function updateRequirement(
   const wanted: Partial<Record<EditableField, Value>> = {};
   for (const field of EDITABLE_FIELDS) {
     if (!Object.prototype.hasOwnProperty.call(input, field)) continue;
+    if (field === 'configCheck') {
+      const parsed = CreateInput.shape.configCheck.safeParse(input[field]);
+      if (!parsed.success) throw new AppError('invalid', parsed.error.issues[0]!.message);
+      if (parsed.data !== undefined) wanted[field] = parsed.data;
+      continue;
+    }
     if (field === 'platforms') {
       // 平台是数组：`null` = 没传 → 不改；`[]` = 清空。所以先判 undefined。
       const value = toPlatforms(input[field]);
@@ -259,7 +272,7 @@ export async function updateRequirement(
   return db.transaction(async (tx) => {
     const found = await tx.execute<CurrentRow>(sql`
       select id, title, type, context, problem, outcome, surfaces, edge_cases, out_of_scope,
-             prd_url, platforms, priority, remark
+             prd_url, platforms, priority, remark, config_check
         from requirements
        where id = ${id} and deleted_at is null
        for update`);

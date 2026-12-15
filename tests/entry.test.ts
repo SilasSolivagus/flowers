@@ -291,7 +291,7 @@ describe('updateRequirement', () => {
     await updateRequirement(db, '吕品', { requirementId: req.id, type: 'commercial' });
     for (const [key, label] of [['requester', '提出人'], ['state', '状态']] as const) {
       const err = await error(updateRequirement(db, '吕品', {
-        requirementId: req.id, title: '改个标题', [key]: key === 'type' ? 'commercial' : 'x',
+        requirementId: req.id, title: '改个标题', [key]: 'x',
       }));
       expect(err.code).toBe('not_editable');
       expect(err.message).toBe(`描述里不能改${label}：这里只能改标题和六个问题`);

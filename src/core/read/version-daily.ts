@@ -1,6 +1,6 @@
 import type { TextNoticeCard } from '../notify/group.js';
 import { GROUP_PRODUCT_NAME } from '../notify/group.js';
-import type { Release } from './version.js';
+import type { Release, ReleaseItem } from './version.js';
 
 /**
  * 版本每日进展（2026-11-10）：一天一条，发到团队群，**版式照 Flower 的「概览卡片」**。
@@ -69,15 +69,37 @@ export function releaseText(releaseDate: string, today: number): string {
   return `${monthDay(releaseDate)} 发版 · 还剩 ${workdaysBetween(today, day)} 个工作日`;
 }
 
+/** 日报图主标题：「MM/DD 发版，还剩 N 个工作日」/「MM/DD 今天发版」/「MM/DD 已过发版日」。 */
+export function dailyImageTitle(releaseDate: string, today: number): string {
+  const day = dayOf(releaseDate);
+  if (day === null) return '发版日未定';
+  const mmdd = monthDay(releaseDate);
+  if (day === today) return `${mmdd} 今天发版`;
+  if (day < today) return `${mmdd} 已过发版日`;
+  return `${mmdd} 发版，还剩 ${workdaysBetween(today, day)} 个工作日`;
+}
+
 /**
- * 哪些版本值得每天播报：**发版日在过去 7 天到未来 45 天之间**的。
- * 往前 7 天：刚发完的那版还会被问「上了几条」；往后 45 天：再远的每天提等于噪音。
+ * 哪些版本值得每天播报：**已到版本开始日（`windowStart <= today`）且发版日在过去 7 天到未来 45 天之间**，
+ * 且排除「已过发版日且全部已上线（在途为 0）」的版本。
+ * 还没开始的新建版本（`windowStart > today`）不播报；
+ * 往前 7 天：刚过发版日但仍有未上线需求的版本继续提醒；已全部上线的旧版本不再重复播报；
+ * 往后 45 天：再远的每天提等于噪音。
  */
 export function activeReleases(releases: readonly Release[], today: number): Release[] {
   return releases.filter((release) => {
+    const start = dayOf(release.windowStart);
+    if (start !== null && start > today) return false;
     const at = dayOf(release.releaseDate);
-    return at !== null && at >= today - 7 && at <= today + 45;
+    if (at === null || at < today - 7 || at > today + 45) return false;
+    if (at < today && release.inFlight === 0) return false;
+    return true;
   });
+}
+
+/** 版本页未指定 ?release= 时默认选中的版本：优先第一个活跃版本，否则回退到最后一个版本。 */
+export function defaultRelease(releases: readonly Release[], today: number): Release | null {
+  return activeReleases(releases, today)[0] ?? releases.at(-1) ?? null;
 }
 
 /** 今日到点：承诺完成日就是今天、且还没上线的那几条。 */
@@ -95,6 +117,29 @@ function clip(text: string, max = 40): string {
 
 /** 各状态折算的完成度。只数「已上线」的话，整版一直显示 0% 直到上线那天，没有参考价值。 */
 const STATE_WEIGHT: Record<string, number> = { ready: 0, dev: 0.2, test: 0.6, live: 1 };
+
+/** 单条需求的展示进度（0~100）。 */
+export function itemProgress(state: string): number {
+  return Math.round((STATE_WEIGHT[state] ?? 0) * 100);
+}
+
+/**
+ * 日报图展示的在途需求列表（未上线：ready / dev / test）。
+ * 默认展示全部在途需求；若总数超过 maxItems（默认 10），优先保留延期项并截断到前 maxItems 项。
+ */
+export function selectInFlightItems(
+  release: Release,
+  maxItems = 10,
+): { items: ReleaseItem[]; total: number; omitted: number } {
+  const inFlight = release.requirements.filter((item) => item.state !== 'live');
+  const sorted = [...inFlight].sort((a, b) => Number(b.late) - Number(a.late));
+  const items = sorted.slice(0, maxItems);
+  return {
+    items,
+    total: inFlight.length,
+    omitted: Math.max(0, inFlight.length - items.length),
+  };
+}
 
 /** 整体进度：按需求状态加权平均。没有需求时 0。 */
 function overallPercent(release: Release): number {

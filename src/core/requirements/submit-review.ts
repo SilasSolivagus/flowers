@@ -29,6 +29,14 @@ export async function submitReview(db: Db, actor: string, raw: unknown) {
   const url = asText(input.prdUrl);
   if (!url) throw new AppError('missing_prd', '提交评审必须填正式 PRD 链接');
 
+  let configCheck: 'none' | 'pending' | undefined;
+  if (input.configCheck !== undefined) {
+    if (input.configCheck !== 'none' && input.configCheck !== 'pending') {
+      throw new AppError('invalid', '业务配置须为无配置或待自检');
+    }
+    configCheck = input.configCheck;
+  }
+
   const requirementId = parseRequirementId(input);
 
   return db.transaction(async (tx) => {
@@ -44,12 +52,17 @@ export async function submitReview(db: Db, actor: string, raw: unknown) {
     const skipped = row.state === 'inbox';
     await moveTo(tx, requirementId, 'review', sql`
       prd_url = ${url},
+      config_check = case when ${configCheck !== undefined} then ${configCheck ?? null}
+                          else config_check end,
       skip_reason = case when ${skipped} then ${SKIP_EVALUATION_REASON}
                          else skip_reason end`);
 
     await recordEvent(tx, {
       requirementId, actor, type: 'requirement.review_requested',
-      payload: { from: row.state, to: 'review', prdUrl: url, skippedEvaluation: skipped },
+      payload: {
+        from: row.state, to: 'review', prdUrl: url, skippedEvaluation: skipped,
+        ...(configCheck !== undefined ? { configCheck } : {}),
+      },
     });
 
     // 派单：按**负责人所在条线**选评审人、写 review_assignments（verdict='handed'）。

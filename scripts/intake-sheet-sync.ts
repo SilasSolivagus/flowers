@@ -8,6 +8,8 @@
  *   npx tsx scripts/intake-sheet-sync.ts [--dry-run] [--cutoff 2026-12-11]
  */
 import { execFileSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { pathToFileURL } from 'node:url';
 import { sql } from 'drizzle-orm';
 
 import { db, pool } from '../src/db/client.js';
@@ -91,13 +93,35 @@ export function routeOwnerMember(
   return pick('吕正豪');
 }
 
-function fetchAllRecords(docid: string, sheetId: string): SheetRecord[] {
+async function fetchAllRecords(docid: string, sheetId: string): Promise<SheetRecord[] | null> {
+  const local = new URL('../../123pan-tools/wecom-quota/quota_guard.mjs', import.meta.url);
+  const override = process.env.WECOM_QUOTA_GUARD_MJS;
+  const moduleUrl = override ? pathToFileURL(override) : existsSync(local) ? local
+    : pathToFileURL('/opt/123pan/tools/wecom-quota/quota_guard.mjs');
+  const guard = await import(moduleUrl.href);
+  const caller = 'flowers-intake-sync';
   const all: SheetRecord[] = [];
   let offset: number | null = null;
   for (let page = 0; page < 20; page += 1) {
     const args = ['smartsheet', 'records', 'list', '--docid', docid, '--sheet-id', sheetId, '--limit', '100'];
     if (offset !== null) args.push('--offset', String(offset));
-    const raw = execFileSync('wecom-cli', args, { encoding: 'utf8', timeout: 30_000 });
+    const [allowed, reason] = guard.checkAllow(caller, { tier: 'polling', pollingCap: 24 });
+    if (!allowed) {
+      console.log(`intake-sheet-sync: skipped due to ${reason}`);
+      return null;
+    }
+    let raw: string;
+    try {
+      raw = execFileSync('wecom-cli', args, { encoding: 'utf8', timeout: 30_000, stdio: 'pipe' });
+    } catch (err) {
+      const failure = err as Error & { stderr?: string; stdout?: string };
+      const detail = [failure.stderr, failure.stdout, failure.message].join('\n');
+      if (!guard.isQuotaError(detail)) throw err;
+      guard.markExhausted(caller, detail);
+      console.log('intake-sheet-sync: skipped due to exhausted_640459');
+      return null;
+    }
+    guard.recordRead(caller, 1);
     const parsed = JSON.parse(raw) as { records?: SheetRecord[]; has_more?: boolean; next?: number };
     const batch = parsed.records ?? [];
     all.push(...batch);
@@ -113,6 +137,9 @@ async function main() {
   const cutoffIdx = argv.indexOf('--cutoff');
   const cutoff = cutoffIdx >= 0 && argv[cutoffIdx + 1] ? argv[cutoffIdx + 1]! : DEFAULT_CUTOFF;
 
+  const records = await fetchAllRecords(DEFAULT_DOCID, DEFAULT_SHEET_ID);
+  if (records === null) return;
+
   const syncedRaw = await readSetting(db, SETTING_KEY);
   const synced: Record<string, string> = syncedRaw ? (JSON.parse(syncedRaw) as Record<string, string>) : {};
 
@@ -120,7 +147,6 @@ async function main() {
     select id, name, wecom_userid from members where deactivated_at is null order by name`);
   const members = membersRes.rows;
 
-  const records = fetchAllRecords(DEFAULT_DOCID, DEFAULT_SHEET_ID);
   const candidates = records
     .filter((r) => {
       if (!r.record_id || synced[r.record_id]) return false;

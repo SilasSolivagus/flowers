@@ -104,6 +104,7 @@ describe('「v1 暂未开放」标记', () => {
 
   it('看板卡：非收集的卡上有这一行，收集的卡上没有', () => {
     const base: BoardCard = {
+      state: 'inbox', configCheck: null,
       id: 'id-1', number: 7, title: 'S3 协议支持', owner: '吕品', waiting: '吕品 评估',
       waitingOn: 'person', late: false, days: 2, inspectAtLabel: null, missingDates: [],
       mine: false, claimable: false, v1Closed: true,
@@ -112,5 +113,11 @@ describe('「v1 暂未开放」标记', () => {
     expect(closed).toContain(V1_CLOSED_MARK);
     const open = renderToStaticMarkup(<Card card={{ ...base, v1Closed: false }} />);
     expect(open).not.toContain(V1_CLOSED_MARK);
+    for (const state of ['inbox', 'dev', 'test', 'live'] as const) {
+      for (const configCheck of [null, 'none', 'pending', 'passed'] as const) {
+        const html = renderToStaticMarkup(<Card card={{ ...base, state, configCheck }} />);
+        expect(html.includes('待配置自检')).toBe((state === 'dev' || state === 'test') && configCheck === 'pending');
+      }
+    }
   });
 });

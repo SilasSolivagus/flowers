@@ -182,6 +182,7 @@ export const requirements = pgTable('requirements', {
    */
   type: text('type'),                                        // commercial | feature | null
   state: text('state').notNull(),
+  configCheck: text('config_check', { enum: ['none', 'pending', 'passed'] }),
   stateEnteredAt: timestamp('state_entered_at', { withTimezone: true }).notNull().defaultNow(),
   requester: text('requester').notNull(),                    // 只是字段，不是账号
   ownerMemberId: uuid('owner_member_id').references(() => members.id),

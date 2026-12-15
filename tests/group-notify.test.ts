@@ -249,16 +249,19 @@ describe('版本每日进展：一张 template_card，字段与 Flower 的概览
     };
   }
 
-  it('只播「发版日在过去 7 天到未来 45 天」的版本，且排除已过发版日且全部上线的版本', () => {
+  it('只播「已开始且发版日在过去 7 天到未来 45 天」的版本，且排除已过发版日且全部上线的版本', () => {
     const list = [
       release({ name: '刚发完', releaseDate: '2026-11-05T00:00:00+08:00', inFlight: 0, shipped: 3 }),
       release({ name: '过期未发完', releaseDate: '2026-11-05T00:00:00+08:00', inFlight: 1, shipped: 2 }),
       release({ name: '今天发完', releaseDate: '2026-11-10T00:00:00+08:00', inFlight: 0, shipped: 3 }),
+      release({ name: '今天刚开始', windowStart: '2026-11-10T00:00:00+08:00', releaseDate: '2026-11-20T00:00:00+08:00', inFlight: 1 }),
       release({ name: '正在做', releaseDate: '2026-11-24T00:00:00+08:00', inFlight: 2 }),
+      release({ name: '未开始空版本', windowStart: '2026-11-11T00:00:00+08:00', releaseDate: '2026-11-25T00:00:00+08:00', inFlight: 0 }),
+      release({ name: '未开始已排需求', windowStart: '2026-11-15T00:00:00+08:00', releaseDate: '2026-11-30T00:00:00+08:00', inFlight: 2 }),
       release({ name: '远古', releaseDate: '2026-09-01T00:00:00+08:00', inFlight: 1 }),
       release({ name: '太远', releaseDate: '2027-03-01T00:00:00+08:00', inFlight: 1 }),
     ];
-    expect(activeReleases(list, today).map((r) => r.name)).toEqual(['过期未发完', '今天发完', '正在做']);
+    expect(activeReleases(list, today).map((r) => r.name)).toEqual(['过期未发完', '今天发完', '今天刚开始', '正在做']);
     expect(defaultRelease([
       release({ name: '刚发完', releaseDate: '2026-11-05T00:00:00+08:00', inFlight: 0, shipped: 3 }),
       release({ name: '正在做', releaseDate: '2026-11-24T00:00:00+08:00', inFlight: 2 }),

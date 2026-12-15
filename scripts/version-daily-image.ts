@@ -20,14 +20,18 @@ import { sql } from 'drizzle-orm';
 import { db, pool } from '../src/db/client.js';
 import { listReleases } from '../src/core/read/version.js';
 import type { Release, ReleaseItem } from '../src/core/read/version.js';
-import { activeReleases, todayInShanghai, versionCards } from '../src/core/read/version-daily.js';
+import {
+  activeReleases, dailyImageTitle, itemProgress, selectInFlightItems, todayInShanghai, versionCards,
+} from '../src/core/read/version-daily.js';
 import { enqueueDailyImage, publicBaseUrl, readGroupWebhook } from '../src/core/notify/group.js';
 import { resolveOutboxBin } from '../src/core/notify/wecom.js';
 
 const CHROME = process.env.CHROME_BIN ?? '/usr/bin/google-chrome';
 const KIND = 'daily';
+const MAX_IN_FLIGHT_DISPLAY = 10;
 
 type Box = { label: string; count: number; bg: string; fg: string };
+type FocusRow = { title: string; state: string; pct: number; late: boolean };
 type Point = { x: number; y: number };
 
 function boxes(release: Release): Box[] {
@@ -80,7 +84,8 @@ function sparkline(history: readonly Point[], width = 186, height = 92): string 
 function html(card: {
   kicker: string; title: string; sub: string;
   pct: number; theory: number;
-  boxes: Box[]; focus: string | null; focusState: string | null; focusPct: number;
+  boxes: Box[];
+  inFlightItems: FocusRow[]; inFlightTotal: number; inFlightOmitted: number;
   chart: string; baseUrl: string;
 }): string {
   const lag = card.theory - card.pct;
@@ -92,19 +97,28 @@ function html(card: {
         <div class="box-n" style="color:${b.fg}">${b.count}</div>
         <div class="box-l">${b.label}</div>
       </div>`).join('');
-  const focusHtml = card.focus === null ? '' : `
-    <div class="focus">
-      <div class="focus-h">重点需求 <span class="focus-n">1 项</span></div>
+  const focusRowsHtml = card.inFlightItems.map((row) => `
       <div class="focus-row">
         <div class="focus-l">
-          <div class="focus-t">${escapeHtml(card.focus)}</div>
-          <div class="chips">${card.focusState === null ? '' : `<span class="chip">${escapeHtml(card.focusState)}</span>`}</div>
+          <div class="focus-t">${escapeHtml(row.title)}</div>
+          <div class="chips">
+            <span class="chip">${escapeHtml(row.state)}</span>
+            ${row.late ? '<span class="chip chip-late">延期</span>' : ''}
+          </div>
         </div>
         <div class="focus-r">
-          <div class="bar"><div class="bar-in" style="width:${Math.max(3, card.focusPct)}%"></div></div>
-          <div class="bar-n">${card.focusPct}%</div>
+          <div class="bar"><div class="bar-in" style="width:${Math.max(3, row.pct)}%"></div></div>
+          <div class="bar-n">${row.pct}%</div>
         </div>
-      </div>
+      </div>`).join('');
+  const focusMoreHtml = card.inFlightOmitted > 0
+    ? `<div class="focus-more">还有 ${card.inFlightOmitted} 项在途需求未展示，请点击底部链接查看完整列表</div>`
+    : '';
+  const focusHtml = card.inFlightTotal === 0 ? '' : `
+    <div class="focus">
+      <div class="focus-h">在途需求 <span class="focus-n">${card.inFlightTotal} 项${card.inFlightOmitted > 0 ? ` · 展示前 ${card.inFlightItems.length} 项` : ''}</span></div>
+      ${focusRowsHtml}
+      ${focusMoreHtml}
     </div>`;
 
   return `<!doctype html><html><head><meta charset="utf-8"><style>
@@ -135,11 +149,15 @@ function html(card: {
   .focus-h { font-size:14px; font-weight:700; color:#1b1f26; }
   .focus-n { font-weight:400; color:#8a93a3; font-size:13px; margin-left:5px; }
   .focus-row { margin-top:10px; display:flex; gap:18px; align-items:center; }
+  .focus-row + .focus-row { border-top:1px dashed #eef0f4; padding-top:10px; }
   .focus-l { flex:1; min-width:0; }
   .focus-t { font-size:14.5px; color:#1b1f26; }
   .chips { margin-top:7px; }
   .chip { display:inline-block; font-size:11.5px; color:#5f6b7a; background:#f1f2f4;
           padding:2px 8px; border-radius:4px; margin-right:6px; }
+  .chip-late { color:#d93b3b; background:#fdecec; font-weight:600; }
+  .focus-more { margin-top:10px; padding-top:8px; border-top:1px dashed #eef0f4;
+                font-size:12px; color:#8a93a3; }
   .focus-r { width:210px; flex:none; }
   .bar { height:6px; background:#eef0f4; border-radius:3px; overflow:hidden; }
   .bar-in { height:6px; background:#2b6ff0; border-radius:3px; }
@@ -240,8 +258,9 @@ async function main(): Promise<void> {
   const tag = (process.env.FLOWERS_GROUP_TAG ?? '').trim();
   const today = todayInShanghai();
   const baseUrl = await publicBaseUrl(db);
-  const releases = activeReleases(await listReleases(), today);
-  const cards = versionCards(await listReleases(), today, baseUrl);
+  const allReleases = await listReleases();
+  const releases = activeReleases(allReleases, today);
+  const cards = versionCards(allReleases, today, baseUrl);
   const byId = new Map(releases.map((r) => [r.id, r]));
   if (cards.length === 0) { process.stdout.write('今天没有要播的版本。\n'); return; }
 
@@ -256,9 +275,14 @@ async function main(): Promise<void> {
     const pct = Number(String(card.emphasis?.title ?? '').replace(/[^\d]/g, ''));
     const theory = Number(String(card.emphasis?.desc ?? '').replace(/[^\d]/g, ''));
 
-    const mmdd = release.releaseDate.slice(5, 7) + '/' + release.releaseDate.slice(8, 10);
-    const workdays = (String(card.desc).match(/还剩 (\d+) 个工作日/) ?? [])[1] ?? '?';
     const iteration = '迭代' + release.releaseDate.slice(5, 7) + release.releaseDate.slice(8, 10);
+    const selected = selectInFlightItems(release, MAX_IN_FLIGHT_DISPLAY);
+    const inFlightItems: FocusRow[] = selected.items.map((item) => ({
+      title: `PAN-${item.number} ${item.title}`,
+      state: stateText(item) ?? item.stateLabel,
+      pct: itemProgress(item.state),
+      late: item.late,
+    }));
 
     const history = await progressHistory(release);
     // 末尾补今天这个点（当天还没落账时）
@@ -268,18 +292,18 @@ async function main(): Promise<void> {
 
     const page = html({
       kicker: String(card.source?.desc ?? 'Flower · 研发日报'),
-      title: `${mmdd} 发版，还剩 ${workdays} 个工作日`,
+      title: dailyImageTitle(release.releaseDate, today),
       sub: `123云盘 研发日报 · ${iteration}`,
       pct, theory,
       boxes: boxes(release),
-      focus: release.requirements[0]?.title ?? null,
-      focusState: stateText(release.requirements[0]),
-      focusPct: pct,
+      inFlightItems,
+      inFlightTotal: selected.total,
+      inFlightOmitted: selected.omitted,
       chart: sparkline(history),
       baseUrl,
     });
     const png = renderPng(page);
-    const out = `/tmp/version-daily-${dateKey}${tag === '' ? '' : '-' + tag}.png`;
+    const out = `/tmp/version-daily-${dateKey}-${releaseId.slice(0, 8)}${tag === '' ? '' : '-' + tag}.png`;
     writeFileSync(out, png);
     process.stdout.write(`渲染完成：${out}（${Math.round(png.length / 1024)} KB，走势点 ${history.length} 个）\n`);
 

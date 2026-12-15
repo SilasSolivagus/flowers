@@ -131,6 +131,7 @@ export const CreateInput = z.object({
   ownerMemberId: z.string(NOT_BLANK(BAD_OWNER)).uuid(BAD_OWNER).nullish(),
   platforms: PlatformsInput,
   priority: PriorityInput,
+  configCheck: z.enum(['none', 'pending'], { message: '业务配置只能选无配置或待自检' }).nullish(),
   /** 来源（Ruling 3）：可省略；「其他」的自述另存一列。 */
   source: SourceInput,
   sourceNote: SourceNoteInput,
@@ -271,14 +272,14 @@ export async function createRequirement(db: Db, actor: string, raw: unknown) {
       insert into requirements
         (title, type, state, requester, owner_member_id,
          context, problem, outcome, surfaces, edge_cases, out_of_scope, platforms, priority,
-         source, source_note, remark)
+         source, source_note, remark, config_check)
       values (
         ${input.title}, ${type}, 'inbox', ${input.requester}, ${ownerMemberId},
         ${blankToNull(input.context)}, ${blankToNull(input.problem)}, ${blankToNull(input.outcome)},
         ${blankToNull(input.surfaces)}, ${blankToNull(input.edgeCases)}, ${blankToNull(input.outOfScope)},
         ${sql.param(normalizePlatforms(input.platforms))}::text[],
         ${input.priority ?? null},
-        ${source}, ${sourceNote}, ${blankToNull(input.remark)}
+        ${source}, ${sourceNote}, ${blankToNull(input.remark)}, ${input.configCheck ?? null}
       )
       returning id, number, state`);
     const row = inserted.rows[0]!;

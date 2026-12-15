@@ -3,13 +3,14 @@
 import { useActionState, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import type { Member } from '../../src/core/read/member';
-import { DESCRIPTIVE_FIELDS, hintFor } from '../../src/core/requirements/fields';
+import { CONFIG_CHECK_LABELS, DESCRIPTIVE_FIELDS, hintFor } from '../../src/core/requirements/fields';
 import { REQUIRED_BEFORE_EVALUATE } from '../../src/core/requirements/brief';
 import {
   createRequirementAction, deleteRequirementAction, updateRequirementAction,
 } from '../actions';
 import type { EntryResult } from '../actions';
 import { PLATFORMS } from '../../src/core/requirements/platforms';
+import type { ConfigCheck } from '../../src/core/requirements/config-check';
 import { PRIORITIES, PRIORITY_UNSET } from '../../src/core/requirements/priority';
 import { TYPES, TYPE_UNSET } from '../../src/core/requirements/type';
 import { SOURCES, SOURCE_OTHER, SOURCE_UNSET } from '../../src/core/requirements/source';
@@ -67,6 +68,7 @@ export type RequirementFormProps = {
     platforms?: string[];
     /** 优先级（P4-09）：下拉初值。null / 缺省 = 未定。 */
     priority?: string | null;
+    configCheck?: ConfigCheck | null;
     /** 备注（2026-11-10）：随表里那一列走，不进六问。 */
     remark?: string | null;
   };
@@ -117,6 +119,9 @@ export function RequirementForm({ mode, members, me, closeHref, initial }: Requi
    * 优先级是一个数（P0 比 P3 急），「勾两个」没有意义。
    */
   const [priority, setPriority] = useState<string>(initial?.priority ?? '');
+  const initialConfig = initial?.configCheck ?? '';
+  const [configChoice, setConfigChoice] = useState<'' | 'none' | 'pending'>();
+  const configCheck = configChoice ?? initialConfig;
   const togglePlatform = (key: string): void => {
     setPlatforms((was) => (was.includes(key) ? was.filter((k) => k !== key) : [...was, key]));
   };
@@ -343,6 +348,23 @@ export function RequirementForm({ mode, members, me, closeHref, initial }: Requi
                 <option key={item.key} value={item.key}>{item.label}</option>
               ))}
             </select>
+          </div>
+
+          <div className="fld">
+            <span className="flabel">业务配置</span>
+            <div className="chips" role="radiogroup" aria-label="业务配置">
+              {(['', 'none', 'pending'] as const).map((value) => (
+                <label key={value} className={configCheck === value ? 'chipbox on' : 'chipbox'}>
+                  <input type="radio" name="configChoice" value={value} checked={configCheck === value}
+                    onChange={() => setConfigChoice(value)} />
+                  {CONFIG_CHECK_LABELS[value]}
+                </label>
+              ))}
+              {configCheck === 'passed' && <span className="hintline">预发已通过</span>}
+            </div>
+            {(mode === 'create' || configCheck !== initialConfig) && (
+              <input type="hidden" name="configCheck" value={configCheck} />
+            )}
           </div>
 
           {/* 六问。标签就是问题本身（见 `fields.ts`），提示只在「空着且离开过」时出现。 */}
