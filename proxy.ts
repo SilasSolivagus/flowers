@@ -27,6 +27,12 @@ export default function proxy(request: NextRequest): NextResponse {
   const name = verifySession(request.cookies.get(SESSION_COOKIE)?.value, sessionSecret());
   if (name !== null) return NextResponse.next();
 
+  // Server Action（POST + next-action 头）与 /api/* 接口不能 307 跳 /login：
+  // 浏览器会保留 POST 自动跟随到 /login，既不会跳转页面，又会把 /login 限流打爆。
+  if (request.headers.has('next-action') || request.nextUrl.pathname.startsWith('/api/')) {
+    return new NextResponse('Unauthorized', { status: 401 });
+  }
+
   const url = request.nextUrl.clone();
   url.pathname = '/login';
   url.search = '';

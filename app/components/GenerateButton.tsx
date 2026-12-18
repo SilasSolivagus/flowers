@@ -203,6 +203,7 @@ export function GenerateButton({
     if (deadline.current === 0) deadline.current = Date.now() + GIVE_UP_MS;
 
     let alive = true;
+    let failures = 0;
     let timer: ReturnType<typeof setTimeout> | undefined;
 
     const tick = async (): Promise<void> => {
@@ -216,7 +217,25 @@ export function GenerateButton({
         return;
       }
 
-      const status = await generationStatusAction(jobId);
+      let status: Awaited<ReturnType<typeof generationStatusAction>>;
+      try {
+        status = await generationStatusAction(jobId);
+        failures = 0;
+      } catch {
+        if (!alive) return;
+        failures += 1;
+        if (failures >= 2) {
+          deadline.current = 0;
+          setJobId(null);
+          setRow(null);
+          const message = '会话已过期或网络中断，请刷新页面后查看';
+          setOutcome({ kind: 'failed', message });
+          setToast((was) => ({ seq: (was?.seq ?? 0) + 1, failure: classifyFailure(message) }));
+          return;
+        }
+        timer = setTimeout(() => void tick(), POLL_MS);
+        return;
+      }
       if (!alive) return;
 
       if (status === null) {
@@ -305,6 +324,7 @@ export function GenerateButton({
       setRow(runningRowOf({
         status: 'running', phase: null, attempt: 0, startedAt: new Date().toISOString(),
       }));
+      window.dispatchEvent(new CustomEvent('flowers:job-started'));
     } catch {
       setOutcome({ kind: 'failed', message: '生成请求没有送达' });
       setToast((was) => ({ seq: (was?.seq ?? 0) + 1, failure: classifyFailure('生成请求没有送达') }));
@@ -375,6 +395,7 @@ export function GenerateButton({
       setRow(runningRowOf({
         status: 'running', phase: null, attempt: 0, startedAt: new Date().toISOString(),
       }));
+      window.dispatchEvent(new CustomEvent('flowers:job-started'));
     } catch {
       setOutcome({ kind: 'failed', message: '重试请求没有送达' });
     } finally {

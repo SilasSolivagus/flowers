@@ -6,7 +6,7 @@ import { usePathname, useRouter } from 'next/navigation';
 // 只取类型：`import type` 在编译后消失，`notify.ts` 里的 `db/client` 不会进包。
 // 运行时要的那两个数（列表、已读数）全部来自 server action。
 import type { Notice, NotifyView } from '../../src/core/read/notify';
-import { markAllReadAction, markReadAction, noticesAction } from '../actions';
+import { markAllReadAction, markReadAction } from '../actions';
 
 /**
  * 顶栏的铃铛：站内通知（「找过我的」）。
@@ -47,18 +47,49 @@ export function NotifyBell({ initial }: { initial: NotifyView }) {
   const [open, setOpen] = useState(false);
   const anchor = useRef<HTMLDivElement | null>(null);
 
-  // 30 秒一次的轮询。`mounted` 不是为了省一次 setState：切页时组件不卸载（它在布局里），
-  // 但整页换成一个已经卸载的 RSC 时，挂到一个已卸载的组件上会让 React 警告。
+  // 30 秒一次的轻量 GET 轮询。后台标签页暂停；401 立刻停机，其他异常连续 2 次停机。
   useEffect(() => {
     let alive = true;
-    const timer = setInterval(() => {
-      void noticesAction().then((next) => {
-        if (alive) setView(next);
-      });
-    }, POLL_MS);
+    let inFlight = false;
+    let failures = 0;
+    let stopped = false;
+
+    const runPoll = () => {
+      if (!alive || stopped || inFlight || document.hidden) return;
+      inFlight = true;
+      void fetch('/api/live/status?only=notices', { cache: 'no-store' })
+        .then(async (res) => {
+          if (res.status === 401) {
+            stopped = true;
+            clearInterval(timer);
+            return;
+          }
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          const data = (await res.json()) as { notices?: NotifyView };
+          failures = 0;
+          if (alive && data.notices) setView(data.notices);
+        })
+        .catch(() => {
+          failures += 1;
+          if (failures >= 2) {
+            stopped = true;
+            clearInterval(timer);
+          }
+        })
+        .finally(() => {
+          inFlight = false;
+        });
+    };
+
+    const timer = setInterval(runPoll, POLL_MS);
+    const onVisibility = () => {
+      if (!document.hidden && !stopped) runPoll();
+    };
+    document.addEventListener('visibilitychange', onVisibility);
     return () => {
       alive = false;
       clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisibility);
     };
   }, []);
 
