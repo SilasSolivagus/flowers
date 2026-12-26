@@ -1,6 +1,9 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
-import { TOOLS, runTool } from './tools.js';
+import { TOOLS, TRUTH_TOOLS, runTool } from './tools.js';
 import type { Identity } from './tokens.js';
+import { createUiTools } from './ui-tools.js';
+
+export type McpToolset = 'all' | 'truth' | 'ui';
 
 /**
  * 把 `tools.ts` 里那份工具定义挂到一个 `McpServer` 上。
@@ -16,10 +19,23 @@ import type { Identity } from './tokens.js';
  * token 换来的成员，stdio 上它是 `FLOWERS_MCP_ACTOR`。工具本身拿不到「换个人」的口子，
  * 所以「这条记录记在谁头上」不取决于模型怎么填参数。
  */
-export function createServer(identity: Identity): McpServer {
-  const server = new McpServer({ name: 'flowers', version: '2.0.0' });
+export function createServer(
+  identity: Identity,
+  toolset: McpToolset = 'all',
+  options?: { origin?: string },
+): McpServer {
+  const server = new McpServer({
+    name: toolset === 'truth' ? 'flowers-truth' : toolset === 'ui' ? 'flowers-ui' : 'flowers',
+    version: '2.0.0',
+  });
 
-  for (const def of TOOLS) {
+  const defs = toolset === 'ui'
+    ? createUiTools(options?.origin)
+    : toolset === 'truth'
+      ? TRUTH_TOOLS
+      : TOOLS;
+
+  for (const def of defs) {
     server.registerTool(
       def.name,
       {

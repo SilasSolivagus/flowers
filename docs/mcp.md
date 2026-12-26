@@ -1,6 +1,6 @@
 # MCP · 把 Flowers 接给你的 agent
 
-Flowers 有一个 **MCP 端点**：`/mcp`。任何人拿到**一条 URL + 一个 token**，就能让自己的
+Flowers 的全量 MCP 端点是 `/mcp`。任何人拿到**一条 URL + 一个 token**，就能让自己的
 agent（Claude Code / Cursor / Codex / 任何 MCP 客户端）直接操作这个部署里的需求——
 **不需要克隆仓库，不需要数据库密码**，客户端只认 HTTP。
 
@@ -17,13 +17,19 @@ agent（Claude Code / Cursor / Codex / 任何 MCP 客户端）直接操作这个
 > 旧版本是只讲 stdio 的（`mcp/server.ts`，本机拉起一个子进程）。那条路还在，见
 > 「stdio（本机那条路）」。P4.1 起 HTTP 是主路。
 
+## 仅事实库 `/mcp/truth`
+
+在 `/settings?tab=me` 的「接你的 agent」中选择「仅事实库」，即可复制 `flowers-truth` 的配置。该端点复用同一个 `flw_` token，只提供五个只读工具：`truth_overview`、`truth_search`、`truth_read_module`、`truth_read_tech_map`、`truth_read_config`。
+
+全量端点 `/mcp` 也包含这五个工具，现有用户无需改配置。同一客户端只挂载一个端点，避免工具重名。
+
 ## 接上：三步
 
 **1. 生成 token。** 打开 `/settings?tab=me` → 「接你的 agent」→「生成 token」：起个名字
 （`claude-code`）、选权限（只读 / 读写）。token 原文**只显示这一次**，关掉就再也看不到——
 库里存的是 sha256。
 
-**2. 把那一行粘进客户端。** 设置页上三行都带着真 token，复制即用：
+**2. 把那一行粘进客户端。** 以下为「全量」模式的配置示例：
 
 ```bash
 # Claude Code（写在 ~/.claude.json / .mcp.json 里，作用域按 -s 定）
@@ -55,7 +61,7 @@ curl -s https://<host>/mcp \
   -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
 ```
 
-返回 14 个工具就是通了。没有 token 会拿到 **401 + 一句中文**：
+返回工具列表就是通了。没有 token 会拿到 **401 + 一句中文**：
 
 ```json
 {"error":"缺少 token：请求头要带 Authorization: Bearer <token>"}

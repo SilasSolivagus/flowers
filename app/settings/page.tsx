@@ -24,6 +24,7 @@ import { MemberKeyRow } from './MemberKeyRow';
 import { MemberAdmin } from './MemberAdmin';
 import { NotifyChannels, PasswordRow } from './MeSecurity';
 import { WecomBinding } from './WecomBinding';
+import { MCP_TRUTH_PATH, MCP_UI_PATH } from '../../mcp/path';
 import { endpointFromHeaders } from './mcp-endpoint';
 import './settings.css';
 import { Shell } from '../components/Shell';
@@ -143,7 +144,7 @@ export default async function SettingsPage({
   const wecomBinding = self === null
     ? EMPTY_BINDING
     : await wecomBindingView(self.id);
-  const endpoint = endpointFromHeaders(new Headers(requestHeaders));
+  const h = new Headers(requestHeaders);
   const tokenRows: McpTokenRow[] = tokens.map((token) => ({
     id: token.id,
     label: token.label,
@@ -177,7 +178,9 @@ export default async function SettingsPage({
               members={members}
               memberKey={memberKey}
               wecomBinding={wecomBinding}
-              endpoint={endpoint}
+              endpoint={endpointFromHeaders(h)}
+              truthEndpoint={endpointFromHeaders(h, MCP_TRUTH_PATH)}
+              uiEndpoint={endpointFromHeaders(h, MCP_UI_PATH)}
               tokens={tokenRows}
             />
           )
@@ -217,7 +220,7 @@ export default async function SettingsPage({
  * `src/core/notify/` 里，这一层不复制任何一条。
  */
 function MePanel({
-  actor, self, members, memberKey, wecomBinding, endpoint, tokens,
+  actor, self, members, memberKey, wecomBinding, endpoint, truthEndpoint, uiEndpoint, tokens,
 }: {
   actor: string;
   self: Member | null;
@@ -225,6 +228,8 @@ function MePanel({
   memberKey: MemberKeyView;
   wecomBinding: WecomBindingView;
   endpoint: string;
+  truthEndpoint: string;
+  uiEndpoint: string;
   tokens: McpTokenRow[];
 }) {
   // 名册里找不到这个人（cookie 里是个离职的人、或者库里还没 seed）：角色行如实说
@@ -244,7 +249,12 @@ function MePanel({
       {/* 「接你的 agent」紧跟着模型 key：一个是「我拿什么干活」，一个是「别人怎么把活
           交给我」。两者都只在「我」这一栏出现，都属于「这台部署 + 这个人」的配置，
           而不是项目本身的配置（生成器在项目栏）。 */}
-      <McpRow endpoint={endpoint} tokens={tokens} />
+      <McpRow
+        endpoint={endpoint}
+        truthEndpoint={truthEndpoint}
+        uiEndpoint={uiEndpoint}
+        tokens={tokens}
+      />
 
       <section className="sg">
         <div className="h">身份</div>

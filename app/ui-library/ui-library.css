@@ -1,0 +1,148 @@
+/* 底图库（/ui-library）自己的样式。只在本页 import，选择器挂在 .ulpage 之下。
+ * 颜色一律 var(--c-*)，字号只用七档，间距只用 4 的倍数。 */
+
+.ulpage{display:flex;flex-direction:column;gap:12px}
+/* 主区是 flex 列且限高：不钉死的话端筛选那一行会被压成一条缝。 */
+.ulpage > *{flex:none}
+/* 链接形态的按钮（下载 / 打开）与 button 同一副样子：不带下划线、不变蓝。 */
+.ulpage a.btn,.uldrawer a.btn{text-decoration:none;color:var(--c-text-1)}
+.ulpage a.btn.primary,.uldrawer a.btn.primary{color:var(--c-on-accent)}
+.ulpage a.btn:focus-visible,.uldrawer a.btn:focus-visible{outline:2px solid var(--c-accent);outline-offset:2px}
+
+/* 标题 + 两个视图。视图是链接（?tab=pending），不是客户端 state：私信里的链接要直达。 */
+.ulpage .ulbar{display:flex;align-items:center;gap:16px;flex-wrap:wrap}
+.ulpage .ulbar h2{margin:0;font:600 var(--t-title-2) var(--f-sans);color:var(--c-text-1)}
+.ulpage .ultabs{display:flex;gap:4px;padding:4px;background:var(--c-sunken);border-radius:var(--r-sm)}
+.ulpage .ultabs a{display:inline-flex;align-items:center;gap:8px;height:var(--h-row-dense);padding:0 12px;
+  border-radius:var(--r-xs);font:500 var(--t-body-s) var(--f-sans);color:var(--c-text-3);text-decoration:none}
+.ulpage .ultabs a:hover{color:var(--c-text-1)}
+.ulpage .ultabs a[aria-current="page"]{background:var(--c-surface);color:var(--c-text-1)}
+.ulpage .ultabs a:focus-visible{outline:2px solid var(--c-accent);outline-offset:2px}
+.ulpage .ulcount{display:inline-flex;align-items:center;justify-content:center;min-width:20px;height:20px;padding:0 4px;
+  border-radius:var(--r-pill);background:var(--c-negative);color:var(--c-on-accent);font:600 var(--t-caption) var(--f-num)}
+
+/* 筛选：搜索框 + 页面/提示 + 计数一行；端一行可横滑。 */
+.ulpage .ulfilter{display:flex;align-items:center;gap:12px}
+.ulpage .ulfilter input{flex:0 1 320px;min-width:0;height:var(--h-control);padding:0 12px;border:1px solid var(--c-line-strong);
+  border-radius:var(--r-xs);background:var(--c-surface);color:var(--c-text-1);font:400 var(--t-body-s) var(--f-sans)}
+.ulpage .ulfilter input::placeholder{color:var(--c-text-4)}
+.ulpage .ulfilter input:focus-visible{outline:2px solid var(--c-accent);outline-offset:1px}
+.ulpage .ulseg{display:flex;border:1px solid var(--c-line-strong);border-radius:var(--r-xs);overflow:hidden}
+.ulpage .ulseg button{height:30px;padding:0 12px;border:0;background:var(--c-surface);color:var(--c-text-3);
+  font:500 var(--t-body-s) var(--f-sans);cursor:pointer}
+.ulpage .ulseg button + button{border-left:1px solid var(--c-line-strong)}
+.ulpage .ulseg button[aria-pressed="true"]{background:var(--c-accent-weak);color:var(--c-accent)}
+.ulpage .ulseg button:focus-visible{outline:2px solid var(--c-accent);outline-offset:-2px}
+.ulpage .ulnum{margin-left:auto;font:400 var(--t-caption) var(--f-num);color:var(--c-text-4);white-space:nowrap}
+
+.ulpage .ulends{display:flex;gap:8px;overflow-x:auto;padding-bottom:4px;scrollbar-width:thin}
+.ulpage .ulends button{display:inline-flex;align-items:center;gap:4px;flex:none;height:28px;padding:0 12px;
+  border:1px solid var(--c-line);border-radius:var(--r-pill);background:var(--c-surface);color:var(--c-text-2);
+  font:400 var(--t-body-s) var(--f-sans);cursor:pointer;transition:background var(--d-fast) var(--e-standard)}
+.ulpage .ulends button span{font:400 var(--t-caption) var(--f-num);color:var(--c-text-4)}
+.ulpage .ulends button:hover{background:var(--c-surface-2)}
+.ulpage .ulends button[aria-pressed="true"]{border-color:var(--c-accent);background:var(--c-accent-weak);color:var(--c-accent)}
+.ulpage .ulends button[aria-pressed="true"] span{color:var(--c-accent)}
+.ulpage .ulends button:focus-visible{outline:2px solid var(--c-accent);outline-offset:1px}
+
+.ulpage .ulempty{margin:0;padding:48px 0;text-align:center;font:400 var(--t-body) var(--f-sans);color:var(--c-text-3)}
+
+/* 页面网格：缩略图贴顶裁切（整屏的上半截最认得出是哪一页）。 */
+.ulpage .ulgrid{list-style:none;margin:0;padding:0;display:grid;gap:16px;
+  grid-template-columns:repeat(auto-fill,minmax(220px,1fr))}
+.ulpage .ulcard{display:flex;flex-direction:column;width:100%;padding:0;border:1px solid var(--c-line);border-radius:var(--r-sm);
+  background:var(--c-surface);text-align:left;cursor:pointer;overflow:hidden;
+  transition:border-color var(--d-fast) var(--e-standard)}
+.ulpage .ulcard:hover{border-color:var(--c-line-strong)}
+.ulpage .ulcard:hover img{transform:scale(1.02)}
+.ulpage .ulcard:focus-visible{outline:2px solid var(--c-accent);outline-offset:2px}
+.ulpage .ulthumb{display:block;aspect-ratio:16/10;overflow:hidden;background:var(--c-sunken);border-bottom:1px solid var(--c-line)}
+.ulpage .ulthumb img{display:block;width:100%;height:100%;object-fit:cover;object-position:top center;
+  transition:transform var(--d-base) var(--e-standard)}
+.ulpage .ulthumb.tall img{object-fit:contain;object-position:top center}
+.ulpage .ulnoimg{display:flex;align-items:center;justify-content:center;height:100%;min-height:80px;
+  font:400 var(--t-caption) var(--f-sans);color:var(--c-text-4)}
+.ulpage .ulmeta{display:flex;flex-direction:column;gap:4px;padding:8px 12px 12px}
+.ulpage .ulmeta b{font:500 var(--t-body-s) var(--f-sans);color:var(--c-text-1);
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ulpage .ulmeta span{font:400 var(--t-caption) var(--f-sans);color:var(--c-text-4)}
+
+/* 提示模板：一张样张 + 两行规则。 */
+.ulpage .ultips{list-style:none;margin:0;padding:0;display:grid;gap:12px;grid-template-columns:repeat(auto-fill,minmax(280px,1fr))}
+.ulpage .ultip{display:flex;flex-direction:column;gap:8px;padding:12px;border:1px solid var(--c-line);border-radius:var(--r-sm);background:var(--c-surface)}
+.ulpage .ultiphead{display:flex;align-items:center;gap:8px}
+.ulpage .ultiphead code{margin-left:auto;font:400 var(--t-caption) var(--f-mono);color:var(--c-text-4)}
+.ulpage .ultip > b{font:600 var(--t-body) var(--f-sans);color:var(--c-text-1)}
+.ulpage .chip.tier-l1{background:var(--c-positive-weak);color:var(--c-positive)}
+.ulpage .chip.tier-l2{background:var(--c-accent-weak);color:var(--c-accent)}
+.ulpage .chip.tier-l3{background:var(--c-warning-weak);color:var(--c-warning)}
+.ulpage .chip.tier-l4{background:var(--c-negative-weak);color:var(--c-negative)}
+.ulpage .ulsample{display:flex;flex-direction:column;gap:4px;padding:12px;border-radius:var(--r-xs);background:var(--c-surface-2);
+  font:400 var(--t-body-s) var(--f-sans);color:var(--c-text-2)}
+.ulpage .ulsample strong{font:600 var(--t-body-s) var(--f-sans);color:var(--c-text-1)}
+.ulpage .ulbtns{display:flex;gap:8px;flex-wrap:wrap;margin-top:4px}
+.ulpage .ulbtns span{padding:0 8px;border:1px solid var(--c-line-strong);border-radius:var(--r-xs);background:var(--c-surface);
+  font:400 var(--t-caption) var(--f-sans);color:var(--c-text-2)}
+.ulpage .ultip dl{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;margin:0;font:400 var(--t-caption) var(--f-sans)}
+.ulpage .ultip dt{color:var(--c-text-4)}
+.ulpage .ultip dd{margin:0;color:var(--c-text-2)}
+
+/* 详情抽屉：比需求抽屉宽，图要读得清。 */
+.uldrawer{width:720px}
+.uldrawer .ulbody{overflow:auto;padding:16px 24px;display:flex;flex-direction:column;gap:16px}
+.uldrawer .ulshot{display:block;border:1px solid var(--c-line);border-radius:var(--r-xs);overflow:hidden;background:var(--c-sunken)}
+.uldrawer .ulshot img{display:block;width:100%;height:auto}
+.uldrawer .ulshot.card{align-self:center;max-width:360px}
+.uldrawer .ulparts h3{margin:0 0 8px;font:600 var(--t-caption) var(--f-sans);letter-spacing:.06em;color:var(--c-text-3)}
+.uldrawer .ulparts ul{list-style:none;margin:0;padding:0;display:flex;gap:8px;flex-wrap:wrap}
+.uldrawer .ulparts li{padding:0 8px;border-radius:var(--r-xs);background:var(--c-surface-2);
+  font:400 var(--t-caption) var(--f-sans);color:var(--c-text-2)}
+.uldrawer .dh .x{border:0;background:none;cursor:pointer}
+.uldrawer .db .sp{margin-left:auto}
+
+/* 发版待确认：批次一块，画板三联。 */
+.ulpage .ulbatches,.ulpage .ulboards{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:16px}
+.ulpage .ulbatch{border:1px solid var(--c-line);border-radius:var(--r-sm);background:var(--c-surface)}
+.ulpage .ulbatch[data-state="applied"],.ulpage .ulbatch[data-state="ignored"]{background:var(--c-surface-2)}
+.ulpage .ulbatchhead{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;padding:12px 16px;
+  border-bottom:1px solid var(--c-line);flex-wrap:wrap}
+.ulpage .ulbatchid{display:flex;align-items:center;gap:8px}
+.ulpage .ulbatchid b{font:600 var(--t-body) var(--f-mono);color:var(--c-text-1)}
+.ulpage .chip.st-pending{background:var(--c-warning-weak);color:var(--c-warning)}
+.ulpage .chip.st-applied{background:var(--c-positive-weak);color:var(--c-positive)}
+.ulpage .ulrepos{display:flex;gap:4px 12px;flex-wrap:wrap;margin-top:4px;font:400 var(--t-caption) var(--f-num);color:var(--c-text-3)}
+.ulpage .ulrepos code{font-family:var(--f-mono);color:var(--c-text-2)}
+.ulpage .ulactions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.ulpage .ulactions form{display:flex;margin:0}
+.ulpage .uldecided,.ulpage .ulresult{margin:0;padding:8px 16px;border-bottom:1px solid var(--c-line);
+  font:400 var(--t-body-s) var(--f-sans);color:var(--c-text-3)}
+.ulpage .ulresult.ok{color:var(--c-positive)}
+.ulpage .ulresult.no{color:var(--c-negative)}
+.ulpage .ulboards{padding:12px 16px 16px}
+.ulpage .ulboardhead{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:8px}
+.ulpage .ulboardhead b{font:500 var(--t-body-s) var(--f-sans);color:var(--c-text-1)}
+.ulpage .ulboardhead code{font:400 var(--t-caption) var(--f-mono);color:var(--c-text-4)}
+.ulpage .ulpx{font:400 var(--t-caption) var(--f-num);color:var(--c-warning)}
+.ulpage .ulboardhead .btn{margin-left:auto}
+.ulpage .ulcompare{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.ulpage .ulcompare figure{margin:0;display:flex;flex-direction:column;gap:4px}
+.ulpage .ulcompare figcaption{font:400 var(--t-caption) var(--f-sans);color:var(--c-text-4)}
+.ulpage .ulcompare a{display:block;border:1px solid var(--c-line);border-radius:var(--r-xs);overflow:hidden;background:var(--c-sunken)}
+.ulpage .ulcompare img{display:block;width:100%;max-height:360px;object-fit:contain;object-position:top center}
+
+@media (max-width:768px){
+  .ulpage .ulfilter{flex-wrap:wrap}
+  .ulpage .ulfilter input{flex:1 1 100%;height:var(--h-control-phone)}
+  .ulpage .ulgrid{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+  .ulpage .ultips{grid-template-columns:minmax(0,1fr)}
+  .ulpage .ulcompare{grid-template-columns:minmax(0,1fr)}
+  .ulpage .ulbatchhead{padding:12px}
+  .ulpage .ulboards{padding:12px}
+  .uldrawer{width:100vw;max-width:100vw}
+  .uldrawer .ulbody{padding:12px 16px}
+}
+
+@media (prefers-reduced-motion:reduce){
+  .ulpage .ulthumb img{transition:none}
+  .ulpage .ulcard:hover img{transform:none}
+}

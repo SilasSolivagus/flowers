@@ -19,10 +19,10 @@ import { MCP_PATH } from '../../mcp/path';
  *
  * 猜错时的表现是「客户端连不上」，用户能自己改；写死的表现是「永远错」，改不了。
  */
-export function endpointFromHeaders(headers: Headers): string {
+export function endpointFromHeaders(headers: Headers, path: string = MCP_PATH): string {
   const host = first(headers.get('x-forwarded-host')) ?? first(headers.get('host')) ?? 'localhost:3000';
   const proto = first(headers.get('x-forwarded-proto')) ?? (isLoopback(host) ? 'http' : 'https');
-  return `${proto}://${host}${MCP_PATH}`;
+  return `${proto}://${host}${path}`;
 }
 
 /** 逗号串取第一个；空串当没有（`x-forwarded-proto: ''` 是能出现的）。 */

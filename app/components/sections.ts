@@ -15,10 +15,11 @@ export interface Section {
   readonly label: string;
 }
 
-/** 左轨上半部分的两条导航。设置不在这一组：它在底部与身份块一起（见 RailFooter）。 */
+/** 左轨上半部分的导航。设置不在这一组：它在底部与身份块一起（见 RailFooter）。 */
 export const RAIL_SECTIONS: ReadonlyArray<Section> = [
   { href: '/', label: '需求' },
   { href: '/releases', label: '版本' },
+  { href: '/ui-library', label: '底图库' },
 ];
 
 /** 左轨底部的那一个入口。 */

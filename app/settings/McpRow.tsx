@@ -39,26 +39,39 @@ export type McpTokenRow = {
 };
 
 /** 三个客户端各一行。`token` 是刚生成的原文，没有时用占位符。 */
-function snippets(endpoint: string, token: string): Array<{ client: string; line: string }> {
+function snippets(server: string, endpoint: string, token: string): Array<{ client: string; line: string }> {
   return [
     {
       client: 'Claude Code',
-      line: `claude mcp add --transport http flowers ${endpoint} --header "Authorization: Bearer ${token}"`,
+      line: `claude mcp add --transport http ${server} ${endpoint} --header "Authorization: Bearer ${token}"`,
     },
     {
       client: 'Cursor',
-      line: `{"mcpServers":{"flowers":{"url":"${endpoint}","headers":{"Authorization":"Bearer ${token}"}}}}`,
+      line: `{"mcpServers":{"${server}":{"url":"${endpoint}","headers":{"Authorization":"Bearer ${token}"}}}}`,
     },
     {
       client: 'Codex',
-      line: `codex mcp add flowers --url ${endpoint} --bearer-token-env-var FLOWERS_MCP_TOKEN`,
+      line: `codex mcp add ${server} --url ${endpoint} --bearer-token-env-var FLOWERS_MCP_TOKEN`,
     },
   ];
 }
 
 const SCOPE_TEXT: Record<Scope, string> = { read: '只读', write: '读写' };
 
-export function McpRow({ endpoint, tokens }: { endpoint: string; tokens: McpTokenRow[] }) {
+export function McpRow({
+  endpoint,
+  truthEndpoint = `${endpoint}/truth`,
+  uiEndpoint = `${endpoint}/ui`,
+  tokens,
+}: {
+  endpoint: string;
+  truthEndpoint?: string;
+  uiEndpoint?: string;
+  tokens: McpTokenRow[];
+}) {
+  const [mode, setMode] = useState<'all' | 'truth' | 'ui'>('all');
+  const url = mode === 'ui' ? uiEndpoint : mode === 'truth' ? truthEndpoint : endpoint;
+  const server = mode === 'ui' ? 'flowers-ui' : mode === 'truth' ? 'flowers-truth' : 'flowers';
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [label, setLabel] = useState('claude-code');
@@ -125,9 +138,20 @@ export function McpRow({ endpoint, tokens }: { endpoint: string; tokens: McpToke
       <div className="i gen-row">
         <div className="l"><b>接你的 agent</b></div>
         <div className="v gen-actions">
-          <span className="gen-src mcp-end">{endpoint}</span>
-          <button className="btn ghost sm" type="button" onClick={() => void copy('endpoint', endpoint)}>
-            {copied === 'endpoint' ? '已复制' : '复制'}
+          {(['all', 'truth', 'ui'] as const).map((option) => (
+            <button
+              key={option}
+              className={mode === option ? 'btn sm' : 'btn ghost sm'}
+              type="button"
+              aria-pressed={mode === option}
+              onClick={() => setMode(option)}
+            >
+              {option === 'all' ? '全量' : option === 'truth' ? '仅事实库' : 'UI 原型'}
+            </button>
+          ))}
+          <span className="gen-src mcp-end">{url}</span>
+          <button className="btn ghost sm" type="button" onClick={() => void copy(url, url)}>
+            {copied === url ? '已复制' : '复制'}
           </button>
           <button
             className="btn sm"
@@ -198,7 +222,7 @@ export function McpRow({ endpoint, tokens }: { endpoint: string; tokens: McpToke
         </div>
       )}
 
-      {snippets(endpoint, minted?.raw ?? '<token>').map((item) => (
+      {snippets(server, url, minted?.raw ?? '<token>').map((item) => (
         <div className="i mcp-line" key={item.client}>
           <div className="l"><b>{item.client}</b></div>
           <div className="v mcp-pair">
@@ -206,9 +230,9 @@ export function McpRow({ endpoint, tokens }: { endpoint: string; tokens: McpToke
             <button
               className="btn ghost sm"
               type="button"
-              onClick={() => void copy(item.client, item.line)}
+              onClick={() => void copy(item.line, item.line)}
             >
-              {copied === item.client ? '已复制' : '复制'}
+              {copied === item.line ? '已复制' : '复制'}
             </button>
           </div>
         </div>

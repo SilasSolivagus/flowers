@@ -14,7 +14,10 @@ import { packFor, STAGES, type Stage } from '../src/core/uemaster/packs.js';
 import { nextArtifactVersion } from '../src/core/uemaster/versions.js';
 import type { ConfigSheetItem } from '../src/core/sheet/config-sheet.js';
 import { SERVICES, configCheckLabel } from './services.js';
+import { TRUTH_TOOLS } from './truth-tools.js';
 import { scopeAllows, scopeLabel, type Identity, type Scope } from './tokens.js';
+
+export { TRUTH_TOOLS };
 
 /**
  * 全部 MCP 工具的**定义**：名字、入参 schema、合法状态、要什么权限、调哪个服务。
@@ -1257,6 +1260,7 @@ export const TOOLS: readonly ToolDef[] = [
       + '要再排期一次（那时三列会被整体覆盖）。',
     call: restoreTool,
   }),
+  ...TRUTH_TOOLS,
 ];
 
 /** 按名字取工具（未知名一律 null，入口据此回一句中文）。 */

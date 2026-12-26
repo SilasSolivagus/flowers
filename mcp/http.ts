@@ -1,6 +1,7 @@
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
 import { db } from '../src/db/client.js';
-import { createServer } from './build.js';
+import { createServer, type McpToolset } from './build.js';
+import { originFromHeaders } from './path.js';
 import { authenticate } from './tokens.js';
 
 /**
@@ -36,7 +37,7 @@ import { authenticate } from './tokens.js';
  */
 
 /** 端点路径的唯一来源在 `path.ts`；这里 re-export 一次，调用方不必记两个路径。 */
-export { MCP_PATH } from './path.js';
+export { MCP_PATH, MCP_TRUTH_PATH, MCP_UI_PATH } from './path.js';
 
 const ONLY_POST = '这个端点只接受 POST（MCP Streamable HTTP 的无状态模式：GET 的 SSE 流没有东西可推）';
 
@@ -63,13 +64,15 @@ function errorResponse(status: number, message: string): Response {
  * 3. 每个请求新建一个 server + transport（无状态模式的要求，见文件头）。身份被闭包
  *    在 server 里：工具拿不到「换个人」的口子。
  */
-export async function handleMcpRequest(request: Request): Promise<Response> {
+export async function handleMcpRequest(request: Request, options?: { toolset?: McpToolset }): Promise<Response> {
   const auth = await authenticate(db, request.headers.get('authorization'));
   if (!auth.ok) return errorResponse(auth.status, auth.message);
 
   if (request.method !== 'POST') return errorResponse(405, ONLY_POST);
 
-  const server = createServer(auth.identity);
+  const server = createServer(auth.identity, options?.toolset ?? 'all', {
+    origin: originFromHeaders(request.headers),
+  });
   const transport = new WebStandardStreamableHTTPServerTransport({
     // undefined = 无状态：没有会话 id，也不校验它（见文件头）。
     sessionIdGenerator: undefined,
