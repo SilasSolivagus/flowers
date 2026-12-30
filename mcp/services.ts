@@ -12,6 +12,7 @@ import { unscheduleRequirement } from '../src/core/requirements/unschedule.js';
 import { launchRequirement } from '../src/core/requirements/launch.js';
 import { expediteRequirement } from '../src/core/requirements/expedite.js';
 import { startDevRequirement } from '../src/core/requirements/start-dev.js';
+import { startTestRequirement } from '../src/core/requirements/start-test.js';
 import { calibrateState } from '../src/core/requirements/calibrate.js';
 import { batchUpdate } from '../src/core/requirements/batch.js';
 import { bounce } from '../src/core/requirements/bounce.js';
@@ -65,6 +66,7 @@ export type Services = {
   launchRequirement: typeof launchRequirement;
   expediteRequirement: typeof expediteRequirement;
   startDevRequirement: typeof startDevRequirement;
+  startTestRequirement: typeof startTestRequirement;
   calibrateState: typeof calibrateState;
   batchUpdate: typeof batchUpdate;
   bounce: typeof bounce;
@@ -102,6 +104,7 @@ export const SERVICES: Services = {
   launchRequirement,
   expediteRequirement,
   startDevRequirement,
+  startTestRequirement,
   calibrateState,
   batchUpdate,
   bounce,

@@ -100,8 +100,8 @@ function caught(fn: () => unknown): AppError {
 }
 
 describe('state machine', () => {
-  it('24 条合法转移都能过（2026-12-11 加移出版本 unschedule）', () => {
-    expect(TRANSITIONS).toHaveLength(24);
+  it('25 条合法转移都能过（2026-12-30 加非迭代开始测试 start_test）', () => {
+    expect(TRANSITIONS).toHaveLength(25);
     // ctx 把**两道门**都喂满（Ruling 2 之后 `inbox → design` 也要核心三问）：
     // 这条用例判的是「表里的边都走得通」，不是「门开不开」——门由下面几条各自的用例判。
     for (const t of TRANSITIONS) {
@@ -127,6 +127,7 @@ describe('state machine', () => {
       { from: 'ready', to: 'dev', trigger: 'clock', clock: true },
       { from: 'ready', to: 'dev', trigger: 'start_dev' },
       { from: 'dev', to: 'test', trigger: 'clock', clock: true },
+      { from: 'dev', to: 'test', trigger: 'start_test' },
       { from: 'test', to: 'live', trigger: 'clock', clock: true },
       { from: 'dev', to: 'live', trigger: 'launch' },
       { from: 'test', to: 'live', trigger: 'launch' },

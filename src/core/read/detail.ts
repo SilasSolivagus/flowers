@@ -57,7 +57,9 @@ export type DetailAction =
   /** 免迭代直通（2026-12-10）：inbox / design / queue → ready。 */
   | 'expedite'
   /** 非迭代开始开发（2026-12-10）：ready → dev（仅 adhoc）。 */
-  | 'startDev';
+  | 'startDev'
+  /** 非迭代开始测试（2026-12-30）：dev → test（仅 adhoc）。 */
+  | 'startTest';
 
 /**
  * 动作 → 它要求的那一格能力（P4-05）。
@@ -87,6 +89,7 @@ export const ACTION_ABILITY: Record<DetailAction, Ability> = {
   // 静态表给 edit 作为下界，inbox / design 的升档收口在 visibleActions 中执行。
   expedite: 'edit',
   startDev: 'edit',
+  startTest: 'edit',
   reviewPass: 'review',
   reviewReject: 'review',
 };
@@ -440,9 +443,10 @@ export function actionsFor(state: State): DetailAction[] {
     case 'ready':
       return ['startDev', 'unschedule', 'shelve'];
     case 'dev':
+      // 非迭代开始测试（2026-12-30）：仅 adhoc 可见；标准迭代按提测日由时钟推进。
       // 退回待开发（2026-11-11）：接错了 / 方案变了，退回去重新排期。
       // 确认上线（2026-12-10）：提前发版或不跟迭代时由负责人手动收口。
-      return ['launch', 'reopen', 'unschedule', 'shelve'];
+      return ['startTest', 'launch', 'reopen', 'unschedule', 'shelve'];
     case 'test':
       return ['launch', 'bounce', 'unschedule', 'shelve'];
     case 'live':
@@ -472,7 +476,7 @@ export function visibleActions(
   deliveryMode: 'release' | 'adhoc' = 'release',
 ): DetailAction[] {
   return actionsFor(state).filter((action) => {
-    if (action === 'startDev' && deliveryMode !== 'adhoc') return false;
+    if ((action === 'startDev' || action === 'startTest') && deliveryMode !== 'adhoc') return false;
     if (action === 'expedite' && (state === 'inbox' || state === 'design')) {
       return can(actor, facts, 'reassignOwner');
     }
@@ -556,6 +560,8 @@ function describe(type: string, payload: Payload): { label: string; note: string
     }
     case 'requirement.started_dev':
       return { label: '开始开发', note: null };
+    case 'requirement.started_test':
+      return { label: '开始测试', note: null };
     case 'requirement.bounced': {
       const due = text(payload, 'newCommitDueAt');
       const reason = text(payload, 'reason');

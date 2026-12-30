@@ -117,6 +117,7 @@ export const EVENT_CLASS: Readonly<Record<string, EventClass>> = {
   'requirement.unscheduled': 'change',      // 移出版本退回待排期（2026-12-11）
   'requirement.expedited': 'change',        // 免迭代直通（2026-12-10）
   'requirement.started_dev': 'change',      // 非迭代开始开发（2026-12-10）
+  'requirement.started_test': 'change',     // 非迭代开始测试（2026-12-30）
   'requirement.calibrated': 'change',       // 状态校准（超管，2026-11-11）
   /**
    * 从 Flower 迁入（P4-09）。归 `change`：这是一条历史记录，不是「现在需要谁动手」；

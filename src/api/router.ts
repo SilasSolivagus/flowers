@@ -72,6 +72,7 @@ const ACTIONS: Record<string, string> = {
   launch: 'requirement_launch',
   expedite: 'requirement_expedite',
   'start-dev': 'requirement_start_dev',
+  'start-test': 'requirement_start_test',
   calibrate: 'requirement_calibrate',
   rollback: 'requirement_rollback',
   // 这两个也有自己的短路径（`/claim`、`/assign`）；列在这里是为了让

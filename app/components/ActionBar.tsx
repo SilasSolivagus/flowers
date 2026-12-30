@@ -46,6 +46,7 @@ const LABEL: Record<DetailAction, string> = {
   launch: '确认上线',
   expedite: '免迭代直通',
   startDev: '开始开发',
+  startTest: '开始测试',
   restore: '恢复',
 };
 
@@ -91,6 +92,7 @@ const FIELDS: Record<DetailAction, Field[]> = {
     { name: 'commitDueAt', label: '预计完成日', kind: 'date' },
   ],
   startDev: [],
+  startTest: [],
   restore: [],
 };
 

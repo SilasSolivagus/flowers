@@ -48,7 +48,9 @@ export type Trigger =
   /** 免迭代直通（2026-12-10）：收集 / 待设计 / 待排期 → 待开发。非迭代/临时插单通道。 */
   | 'expedite'
   /** 非迭代开始开发（2026-12-10）：待开发 → 开发中。仅 delivery_mode='adhoc' 可用。 */
-  | 'start_dev';
+  | 'start_dev'
+  /** 非迭代开始测试（2026-12-30）：开发中 → 测试中。仅 delivery_mode='adhoc' 可用。 */
+  | 'start_test';
 
 /**
  * 状态机亲自执行的门禁。
@@ -140,6 +142,8 @@ export const TRANSITIONS: readonly Transition[] = [
   // 非迭代需求无版本开工日，由负责人手动开始开发（仅 delivery_mode='adhoc' 允许）。
   { from: 'ready',  to: 'dev',     trigger: 'start_dev' },
   { from: 'dev',    to: 'test',    trigger: 'clock',         clock: true },
+  // 非迭代需求无提测日，由负责人手动开始测试（仅 delivery_mode='adhoc' 允许）。
+  { from: 'dev',    to: 'test',    trigger: 'start_test' },
   { from: 'test',   to: 'live',    trigger: 'clock',         clock: true },
   // 手动确认上线（2026-12-10）：提前发版或非迭代需求由负责人/条线负责人/超管收口。
   { from: 'dev',    to: 'live',    trigger: 'launch' },

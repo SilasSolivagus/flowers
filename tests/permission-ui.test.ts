@@ -125,7 +125,7 @@ describe('动作条 = 状态合法 ∩ 这个人能做（漂移探测器）', ()
           ['commercial', businessFacts(state)],
         ] as const) {
           const expected = actionsFor(state).filter((action) => {
-            if (action === 'startDev') return false;
+            if (action === 'startDev' || action === 'startTest') return false;
             if (action === 'expedite' && (state === 'inbox' || state === 'design')) {
               return can(member, facts, 'reassignOwner');
             }

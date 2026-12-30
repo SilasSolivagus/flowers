@@ -254,6 +254,11 @@ export const startDevInput = z.object({
   requirementId: requirementIdSchema,
 });
 
+/** `requirement_start_test`：非迭代需求手动开始测试（开发中 → 测试中）。 */
+export const startTestInput = z.object({
+  requirementId: requirementIdSchema,
+});
+
 /** `requirement_reject` / `requirement_shelve`：拒绝 / 搁置都必须写原因。 */
 export const terminalReasonInput = z.object({
   requirementId: requirementIdSchema,
@@ -319,6 +324,7 @@ export const LEGAL_FROM: Record<DetailAction, readonly State[]> = {
   launch: ['dev', 'test'],
   expedite: ['inbox', 'design', 'queue'],
   startDev: ['ready'],
+  startTest: ['dev'],
 };
 
 /** 一个工具的定义形状。`call` 返回**多段文本**，每段对应 MCP 结果里的一段。 */
@@ -736,6 +742,12 @@ async function expediteTool(identity: Identity, raw: unknown): Promise<string[]>
 async function startDevTool(identity: Identity, raw: unknown): Promise<string[]> {
   const { requirementId } = parseInput(startDevInput, raw);
   const got = await SERVICES.startDevRequirement(db, identity.member, { requirementId });
+  return [JSON.stringify(got, null, 2)];
+}
+
+async function startTestTool(identity: Identity, raw: unknown): Promise<string[]> {
+  const { requirementId } = parseInput(startTestInput, raw);
+  const got = await SERVICES.startTestRequirement(db, identity.member, { requirementId });
   return [JSON.stringify(got, null, 2)];
 }
 
@@ -1195,6 +1207,16 @@ export const TOOLS: readonly ToolDef[] = [
     purpose: '非迭代需求（delivery_mode=adhoc）没有版本开工日，由负责人 / 条线负责人 / 超管手动开始开发。'
       + '标准迭代需求仍按版本开工日由时钟自动推进。',
     call: startDevTool,
+  }),
+  tool({
+    name: 'requirement_start_test',
+    title: '开始测试（开发中 → 测试中，仅非迭代）',
+    scope: 'write',
+    action: 'startTest',
+    inputSchema: startTestInput,
+    purpose: '非迭代需求（delivery_mode=adhoc）没有版本提测日，由负责人 / 条线负责人 / 超管手动进入测试中。'
+      + '标准迭代需求仍按提测日由时钟自动推进。',
+    call: startTestTool,
   }),
   tool({
     name: 'requirement_bounce',

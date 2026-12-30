@@ -18,6 +18,7 @@ import { unscheduleRequirement } from '../src/core/requirements/unschedule';
 import { launchRequirement } from '../src/core/requirements/launch';
 import { expediteRequirement } from '../src/core/requirements/expedite';
 import { startDevRequirement } from '../src/core/requirements/start-dev';
+import { startTestRequirement } from '../src/core/requirements/start-test';
 import { bounce } from '../src/core/requirements/bounce';
 import {
   rejectRequirement, restoreRequirement, shelveRequirement,
@@ -334,6 +335,12 @@ export async function startDevAction(formData: FormData): Promise<ActionResult> 
   return run((actor) => startDevRequirement(db, actor, { requirementId }));
 }
 
+/** 非迭代开始测试（2026-12-30）：dev → test（仅 adhoc）。 */
+export async function startTestAction(formData: FormData): Promise<ActionResult> {
+  const requirementId = field(formData, 'id');
+  return run((actor) => startTestRequirement(db, actor, { requirementId }));
+}
+
 /** 搁置：任何非终态 → shelved。原因必填。 */
 export async function shelveAction(formData: FormData): Promise<ActionResult> {
   const requirementId = field(formData, 'id');
@@ -374,6 +381,7 @@ const ACTIONS: Record<DetailAction, (formData: FormData) => Promise<ActionResult
   launch: launchAction,
   expedite: expediteAction,
   startDev: startDevAction,
+  startTest: startTestAction,
 };
 
 /**

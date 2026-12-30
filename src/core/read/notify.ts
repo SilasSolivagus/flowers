@@ -190,6 +190,8 @@ export function sentenceOf(type: string, payload: Payload): string {
     }
     case 'requirement.started_dev':
       return '非迭代需求已开始开发';
+    case 'requirement.started_test':
+      return '非迭代需求已进入测试中';
     case 'requirement.bounced': {
       const due = text(payload, 'newCommitDueAt');
       return due ? `被打回开发中，新承诺 ${due}` : '被打回开发中';

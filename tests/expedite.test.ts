@@ -5,6 +5,7 @@ import { db, pool } from '../src/db/client.js';
 import { createRequirement } from '../src/core/requirements/create.js';
 import { expediteRequirement } from '../src/core/requirements/expedite.js';
 import { startDevRequirement } from '../src/core/requirements/start-dev.js';
+import { startTestRequirement } from '../src/core/requirements/start-test.js';
 import { launchRequirement } from '../src/core/requirements/launch.js';
 import { tick } from '../src/core/clock/tick.js';
 import { getRequirementDetail } from '../src/core/read/detail.js';
@@ -77,19 +78,27 @@ describe('免迭代直通（expedite）与非迭代流转（adhoc）', () => {
     const dev = await startDevRequirement(db, '吕品', { requirementId: id });
     expect(dev).toEqual({ state: 'dev' });
 
+    // 负责人手动开始测试
+    const test = await startTestRequirement(db, '吕品', { requirementId: id });
+    expect(test).toEqual({ state: 'test' });
+
     // 负责人手动确认上线
     const live = await launchRequirement(db, '吕品', { requirementId: id, reason: '已发布 360 渠道包' });
-    expect(live).toEqual({ from: 'dev', state: 'live' });
+    expect(live).toEqual({ from: 'test', state: 'live' });
   });
 
-  it('标准迭代（release）的待开发需求不能调 startDevRequirement', async () => {
+  it('标准迭代（release）的待开发与开发中需求不能调 startDev / startTest', async () => {
     const r = await createRequirement(db, '吕品', { ...BRIEF, title: '标准迭代', type: 'feature', requester: 'x' });
     await db.execute(sql`update requirements set state = 'ready', delivery_mode = 'release' where id = ${r.id}`);
     await expect(startDevRequirement(db, '吕品', { requirementId: r.id }))
       .rejects.toMatchObject({ code: 'illegal_transition' });
+
+    await db.execute(sql`update requirements set state = 'dev', delivery_mode = 'release' where id = ${r.id}`);
+    await expect(startTestRequirement(db, '吕品', { requirementId: r.id }))
+      .rejects.toMatchObject({ code: 'illegal_transition' });
   });
 
-  it('读模型动作可见性：PM 在收集看不到免迭代直通，在非迭代待开发看得到开始开发', async () => {
+  it('读模型动作可见性：PM 在收集看不到免迭代直通，在非迭代待开发/开发中看得到开始开发/开始测试', async () => {
     const id = await createInState('inbox', '吕品');
     const pm = await memberByName(db, '吕品');
     const lead = await memberByName(db, '吕正豪');
@@ -103,5 +112,9 @@ describe('免迭代直通（expedite）与非迭代流转（adhoc）', () => {
     await expediteRequirement(db, '吕正豪', { requirementId: id, reason: '直通' });
     const readyPm = await getRequirementDetail(id, pm);
     expect(readyPm!.actions).toContain('startDev');
+
+    await startDevRequirement(db, '吕品', { requirementId: id });
+    const devPm = await getRequirementDetail(id, pm);
+    expect(devPm!.actions).toContain('startTest');
   });
 });
